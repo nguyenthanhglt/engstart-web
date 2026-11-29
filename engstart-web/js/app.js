@@ -575,6 +575,9 @@
       } else if (navName === 'videos') {
         document.getElementById('page-videos').classList.remove('hidden');
         renderVideoStudioPage();
+      } else if (navName === 'settings') {
+        document.getElementById('page-settings').classList.remove('hidden');
+        if (window.EngStartProfileSettings) window.EngStartProfileSettings.render();
       } else {
         document.getElementById('page-roadmap').classList.remove('hidden');
         renderRoadmapPage();
