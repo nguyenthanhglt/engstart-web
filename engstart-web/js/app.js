@@ -6911,6 +6911,13 @@
     }
 
     function openAccountModal() {
+      if (document.getElementById('page-settings') && window.EngStartProfileSettings) {
+        const m = document.getElementById('account-modal');
+        if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+        showMainPage('settings');
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+        return;
+      }
       renderAuthPanel();
       const m = document.getElementById('account-modal');
       if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
