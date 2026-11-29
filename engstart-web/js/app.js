@@ -3152,9 +3152,7 @@
                 </div>
                 <div>
                   <div class="font-extrabold text-slate-900 text-sm">${isZh ? 'Cô giáo AI Tiểu Mỹ (小美老师)' : 'Cô giáo AI Sarah'}</div>
-                  <div class="text-[11px] font-semibold ${hasGemini ? 'text-emerald-600' : (isZh ? 'text-rose-600' : 'text-indigo-600')}">
-                    ${hasSharedAi ? 'Đang bật Gemini AI dùng chung (Miễn phí)' : (hasGemini ? 'Đang bật Gemini AI tự do' : 'Chế độ Luyện nói miễn phí')}
-                  </div>
+                  ${hasSharedAi ? '' : `<div class="text-[11px] font-semibold ${hasGemini ? 'text-emerald-600' : (isZh ? 'text-rose-600' : 'text-indigo-600')}">${hasGemini ? 'Đang bật Gemini AI tự do' : 'Chế độ Luyện nói miễn phí'}</div>`}
                 </div>
               </div>
 
@@ -3175,16 +3173,7 @@
             </div>
 
             <!-- Optional Gemini API Key (auto-hidden when shared Vercel AI is active) -->
-            ${hasSharedAi ? `
-              <div class="bg-emerald-50 rounded-2xl border border-emerald-200 p-4 space-y-1">
-                <div class="flex items-center gap-1.5 text-xs font-extrabold text-emerald-800">
-                  <i data-lucide="sparkles" class="w-4 h-4 text-emerald-600"></i> Trò chuyện tự do đã mở khóa!
-                </div>
-                <p class="text-[11px] text-emerald-700 leading-relaxed">
-                  Mọi người truy cập web đều có thể trò chuyện tự do với Cô Sarah &amp; Cô Tiểu Mỹ ngay mà không cần nhập API Key.
-                </p>
-              </div>
-            ` : `
+            ${hasSharedAi ? '' : `
             <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-2.5">
               <div class="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
                 <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i> Mở khóa trò chuyện tự do (Tuỳ chọn)
