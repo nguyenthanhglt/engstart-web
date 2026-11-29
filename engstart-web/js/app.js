@@ -5783,7 +5783,7 @@
       const clean = (w) => w.toLowerCase().replace(/[^a-z0-9']/g, '');
       return tWords.map((w, i) => {
         if (i >= uWords.length) {
-          return `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-sm font-semibold">${ui.typingMode === 'easy' ? w : '•'.repeat(Math.min(6, w.length))}</span>`;
+          return `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-sm font-semibold">${'•'.repeat(Math.min(6, w.length))}</span>`;
         }
         const ok = clean(uWords[i]) === clean(w);
         return `<span class="px-1.5 py-0.5 rounded-md text-sm font-bold ${ok ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${ok ? w : uWords[i]}</span>`;
@@ -5803,7 +5803,6 @@
         const idx = Math.max(0, Math.min(ui.typingSentenceIdx || 0, topic.sentences.length - 1));
         ui.typingSentenceIdx = idx;
         const sent = topic.sentences[idx];
-        const mode = ui.typingMode || 'hard'; // 'hard' | 'medium' | 'easy'
         const typed = ui.typingInput || '';
         const speakAttr = isZh
           ? `data-speak-zh="${sent.target.replace(/"/g, '&quot;')}"`
@@ -5816,11 +5815,7 @@
                 <i data-lucide="arrow-left" class="w-4 h-4"></i> Quay lại danh sách
               </button>
               <div class="text-xs font-extrabold text-slate-600">${topic.icon} ${topic.title} · Câu ${idx + 1}/${topic.sentences.length}</div>
-              <div class="bg-[#F6F2E9] p-1 rounded-xl inline-flex text-[11px] font-bold">
-                <button type="button" data-typing-mode="hard" class="px-2.5 py-1 rounded-lg ${mode === 'hard' ? 'bg-white text-rose-700 shadow-2xs' : 'text-slate-600'}">Khó (Nghe thuần)</button>
-                <button type="button" data-typing-mode="medium" class="px-2.5 py-1 rounded-lg ${mode === 'medium' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600'}">Vừa (Nghe+Việt)</button>
-                <button type="button" data-typing-mode="easy" class="px-2.5 py-1 rounded-lg ${mode === 'easy' ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-600'}">Dễ (Hiện mẫu)</button>
-              </div>
+              <span class="px-2.5 py-1 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/70 text-[11px] font-bold">🎧 Nghe + Việt</span>
             </div>
 
             <div class="p-5 rounded-2xl aio-grid-paper border border-[#E5DEC9] space-y-3 text-center">
@@ -5831,11 +5826,7 @@
                 ${isZh ? `<button type="button" data-speak-zh-slow="${sent.target.replace(/"/g, '&quot;')}" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">Đọc chậm</button>` : ''}
               </div>
 
-              ${mode === 'easy' ? `
-                <div class="text-lg sm:text-xl font-extrabold text-slate-800 pt-1">${sent.target}</div>
-                ${sent.sub ? `<div class="text-xs font-mono ${isZh ? 'text-rose-600' : 'text-sky-600'}">${sent.sub}</div>` : ''}
-              ` : ''}
-              ${mode !== 'hard' ? `<div class="text-sm font-semibold text-slate-600">Nghĩa: “${sent.vi}”</div>` : `<div class="text-xs text-slate-500 italic">Nghe âm thanh phía trên rồi gõ lại chính xác câu bạn nghe được</div>`}
+              <div class="text-sm font-semibold text-slate-600">Nghĩa: “${sent.vi}”</div>
             </div>
 
             <!-- Live Word-by-Word Grading Display -->
