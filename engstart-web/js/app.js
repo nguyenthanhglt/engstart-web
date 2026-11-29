@@ -352,30 +352,21 @@
       if (msg) showToast(msg);
     }
 
-    // SRS Quality: 0 = Quên (0 ngày / hôm nay), 1 = Khó (1 ngày), 2 = Tốt (3 ngày), 3 = Dễ (7 ngày)
+    // SRS preview and persistence use the same scheduling rule.
+    function srsSchedule(previous, quality) {
+      let box = previous?.box || 0;
+      let intervalDays = 0;
+      if (quality === 0) box = 0;
+      else if (quality === 1) { box = Math.max(1, box); intervalDays = 1; }
+      else if (quality === 2) { box = Math.min(4, box + 1); intervalDays = box >= 3 ? 7 : 3; }
+      else { box = 4; intervalDays = 14; }
+      return { box, intervalDays };
+    }
+
     function updateSrsWord(wordId, quality) {
       const now = Date.now();
-      const prev = state.srsData[wordId] || { box: 0, intervalDays: 0, nextReview: now };
-      let box = prev.box;
-      let intervalDays = 0;
-      if (quality === 0) {
-        box = 0;
-        intervalDays = 0; // Due immediately today
-      } else if (quality === 1) {
-        box = Math.max(1, box);
-        intervalDays = 1;
-      } else if (quality === 2) {
-        box = Math.min(4, box + 1);
-        intervalDays = box >= 3 ? 7 : 3;
-      } else {
-        box = 4;
-        intervalDays = 14;
-      }
-      state.srsData[wordId] = {
-        box,
-        intervalDays,
-        nextReview: intervalDays === 0 ? now : now + intervalDays * DAY_MS
-      };
+      const { box, intervalDays } = srsSchedule(state.srsData[wordId], quality);
+      state.srsData[wordId] = { box, intervalDays, nextReview: now + intervalDays * DAY_MS };
       saveState();
       updateHeader();
     }
@@ -1112,7 +1103,7 @@
       ui.session = {
         type: lessonId ? 'cards' : 'srs_cards',
         topicId, lessonId: lessonId || null, title, items: words, idx: 0,
-        frontLang: 'en', flipped: false, revealBlank: false, typedValue: '', recallResult: null, hintLevel: 0, done: false
+        frontLang: 'en', flipped: false, hideExample: false, typedValue: '', recallResult: null, hintLevel: 0, done: false
       };
       openStudyPage();
     }
@@ -1200,14 +1191,63 @@
       openStudyPage();
     }
 
+    // ==================== FLASHCARD STUDIO v48 ====================
+    function fcEscape(value) {
+      return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function fcExample(word, sentence) {
+      const text = String(sentence || ''), key = String(word || '');
+      if (!key) return fcEscape(text);
+      const lower = text.toLowerCase(), needle = key.toLowerCase();
+      let cursor = 0, from = 0, result = '';
+      while (from < text.length) {
+        const at = lower.indexOf(needle, from);
+        if (at === -1) break;
+        const end = at + key.length;
+        from = end;
+        if (/[a-z0-9]/i.test(text[at-1] || '') || /[a-z0-9]/i.test(text[end] || '')) continue;
+        result += fcEscape(text.slice(cursor, at)) + '<mark>' + fcEscape(text.slice(at, end)) + '</mark>';
+        cursor = end;
+      }
+      return result + fcEscape(text.slice(cursor));
+    }
+    function fcAudio(text, language = 'en', slow = false, label) {
+      const attr = language === 'zh' ? (slow ? 'data-speak-zh-slow' : 'data-speak-zh') : (slow ? 'data-speak-slow' : 'data-speak');
+      return `<button type="button" class="fc-btn fc-audio" ${attr}="${fcEscape(text)}" aria-label="${fcEscape(label || (slow ? 'Nghe chậm' : 'Nghe mẫu'))}"><i data-lucide="${slow ? 'gauge' : 'volume-2'}" aria-hidden="true"></i>${fcEscape(label || (slow ? 'Chậm' : 'Nghe'))}</button>`;
+    }
+    function fcProgress(done, total) {
+      return `<div class="fc-progress-line"><span>${done}/${total} thẻ đã học trong phiên</span><span>${Math.round(done / Math.max(1,total) * 100)}%</span></div><div class="fc-progress" role="progressbar" aria-label="Tiến độ phiên học" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="width:${done / Math.max(1,total)*100}%"></span></div>`;
+    }
+    function fcTopBar(s) {
+      return `<div class="fc-topbar"><button type="button" id="exit-study-btn" class="fc-btn"><i data-lucide="arrow-left" aria-hidden="true"></i>Quay lại</button><div class="fc-session-title"><small>FLASHCARD · ${s.type==='srs_cards'?'ÔN TẬP':'LỘ TRÌNH'}</small><strong>${fcEscape(s.title)}</strong></div><div class="fc-tools"><button type="button" id="toggle-zen-btn" class="fc-btn" aria-pressed="${ui.zenMode}"><i data-lucide="maximize-2" aria-hidden="true"></i>Zen</button><button type="button" id="study-notebook-btn" class="fc-btn"><i data-lucide="notebook-pen" aria-hidden="true"></i>Sổ tay</button></div></div>${fcProgress(s.done ? s.items.length : s.idx,s.items.length)}`;
+    }
+    function renderEnglishFlashcard(s) {
+      const w = s.items[s.idx], info = state.srsData[w.id], back = s.flipped, reverse = s.frontLang === 'vi' && !back;
+      const hint = s.hintLevel > 0 ? w.en.slice(0, Math.min(s.hintLevel, w.en.length)) + (s.hintLevel < w.en.length ? '…' : '') : '';
+      const rateLabels = ['Quên','Khó','Tốt','Dễ'];
+      const ratings = rateLabels.map((label,i) => {
+        const d = srsSchedule(info,i).intervalDays;
+        return `<button type="button" class="fc-rate fc-rate-${i}" data-srs-rate="${i}"><strong>${label} <kbd>${i+1}</kbd></strong><small>${d ? 'Ôn sau '+d+' ngày' : 'Ôn hôm nay'}</small></button>`;
+      }).join('');
+      return `<article class="fc-panel fc-en" data-fc-face="${back?'back':'front'}">
+        <div class="fc-head"><div class="fc-meta"><strong>Thẻ ${s.idx+1}/${s.items.length}</strong><span>${fcEscape(w.pos)}</span>${info ? `<span title="Hộp ôn tập hiện tại">SRS ${info.box}/4</span>`:''}</div><div class="fc-switch" role="group" aria-label="Chiều học"><button type="button" data-front-lang="en" aria-pressed="${s.frontLang==='en'}">Anh → Việt</button><button type="button" data-front-lang="vi" aria-pressed="${s.frontLang==='vi'}">Việt → Anh</button></div></div>
+        <div class="fc-prompt"><div class="fc-visual">${reverse?'<div class="fc-visual-placeholder" aria-hidden="true">VI<span>→</span>EN</div>':renderWordVisual(w,'fc-image')+'<span class="fc-image-label">Minh họa</span>'}</div><div class="fc-word-area"><small class="fc-kicker">${reverse?'NGHĨA TIẾNG VIỆT':'TỪ TIẾNG ANH'}</small><h2 class="fc-word${reverse?' fc-reverse':''}">${fcEscape(reverse?w.vi:w.en)}</h2>${!reverse?`<p class="fc-ipa">${fcEscape(w.ipa)}</p><div class="fc-tools">${fcAudio(w.en,'en',false,'Nghe')}${fcAudio(w.en,'en',true,'Chậm')}</div>`:'<p class="fc-ipa">Nhớ lại từ tiếng Anh.</p>'}</div></div>
+        <div class="fc-content" aria-live="polite">${back?`<div class="fc-meaning"><small class="fc-kicker">NGHĨA</small><h3>${fcEscape(w.vi)}</h3>${w.usage?`<p class="fc-usage">${fcEscape(w.usage)}</p>`:''}</div>${w.exEn?`<div class="fc-example"><div class="fc-example-head"><small class="fc-kicker">VÍ DỤ</small><div class="fc-tools">${w.exBlank && w.exBlank!==w.exEn?`<button type="button" id="toggle-blank-btn" class="fc-btn fc-small" aria-pressed="${!!s.hideExample}">${s.hideExample?'Hiện từ':'Ẩn từ để thử'}</button>`:''}${fcAudio(w.exEn,'en',false,'Nghe câu')}</div></div><p class="fc-sentence">${s.hideExample?fcEscape(w.exBlank):fcExample(w.en,w.exEn)}</p><p class="fc-translation">${fcEscape(w.exVi)}</p></div>`:''}`:reverse?`<div class="fc-recall"><label for="card-recall-input">Gõ từ tiếng Anh bạn nhớ</label><div class="fc-input-row"><input type="text" id="card-recall-input" value="${fcEscape(s.typedValue)}" placeholder="Nhập từ..." autocomplete="off" spellcheck="false"><button type="button" id="card-check-recall-btn" class="fc-btn">Kiểm tra</button></div><div class="fc-recall-help"><button type="button" id="card-hint-btn" class="fc-text-btn">Gợi ý chữ cái</button>${hint?`<span>${fcEscape(hint)}</span>`:''}</div>${s.recallResult?`<p class="fc-feedback ${s.recallResult==='correct'?'is-correct':'is-wrong'}">${s.recallResult==='correct'?'Chính xác! Hãy xem đáp án và ví dụ.':'Chưa khớp. Thử lại hoặc xem đáp án.'}</p>`:''}</div>`:`<div class="fc-question"><strong>Bạn có nhớ nghĩa của từ này không?</strong><p>Nghe từ, tự nhớ nghĩa rồi mở đáp án để kiểm tra.</p></div>`}</div>
+        <div class="fc-bottom">${back?`<div class="fc-rating-head"><strong>Bạn nhớ từ này đến mức nào?</strong><button id="card-flip-btn" class="fc-text-btn" type="button">Lật lại</button></div><div class="fc-ratings">${ratings}</div>`:`<button type="button" id="card-flip-btn" class="fc-btn fc-primary fc-reveal"><i data-lucide="rotate-cw" aria-hidden="true"></i>Xem nghĩa &amp; ví dụ <kbd>Space</kbd></button>`}</div>
+        <div class="fc-shortcuts"><span><kbd>A</kbd> Nghe từ</span><span><kbd>Space</kbd> Lật thẻ</span><span><kbd>1–4</kbd> Đánh giá</span></div>
+      </article>`;
+    }
+
     // ==================== RENDER STUDY SESSION ====================
     function renderStudySession() {
       const container = document.getElementById('page-study');
       const s = ui.session;
       if (!container || !s) return;
 
+      const cardMode = s.type === 'cards' || s.type === 'srs_cards';
+      container.classList.toggle('fc-session',cardMode);
       const pct = s.done ? 100 : Math.round(((s.idx + 1) / s.items.length) * 100);
-      const topBar = `
+      const topBar = cardMode ? fcTopBar(s) : `
         <div class="flex items-center justify-between gap-3">
           <button type="button" id="exit-study-btn" class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 flex items-center gap-1.5">
             <i data-lucide="arrow-left" class="w-4 h-4"></i> Quay lại
@@ -1248,124 +1288,7 @@
           return;
         }
 
-        const w = s.items[s.idx];
-        const srsInfo = state.srsData[w.id];
-        const hintText = s.hintLevel > 0 ? w.en.slice(0, Math.min(s.hintLevel + 1, w.en.length)) + '...' : '';
-
-        container.innerHTML = `
-          ${topBar}
-          <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-5 sm:p-8 space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-extrabold text-slate-400">THẺ ${s.idx + 1}/${s.items.length}</span>
-                <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">${w.pos}</span>
-                ${srsInfo ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">SRS Hộp ${srsInfo.box}/4</span>` : ''}
-              </div>
-              <div class="bg-slate-100 p-0.5 rounded-lg inline-flex text-xs font-semibold">
-                <button type="button" data-front-lang="en" class="px-2.5 py-1 rounded-md ${s.frontLang === 'en' ? 'bg-white text-indigo-600 shadow-2xs' : 'text-slate-500'}">Mặt trước: Anh</button>
-                <button type="button" data-front-lang="vi" class="px-2.5 py-1 rounded-md ${s.frontLang === 'vi' ? 'bg-white text-indigo-600 shadow-2xs' : 'text-slate-500'}">Việt</button>
-              </div>
-            </div>
-
-            ${!s.flipped ? `
-              <div class="py-4 sm:py-6 text-center space-y-4">
-                ${renderWordVisual(w, 'w-48 sm:w-56 aspect-[4/3] rounded-2xl object-cover shadow-sm border-2 border-indigo-100 mx-auto')}
-                ${s.frontLang === 'en' ? `
-                  <div class="space-y-2">
-                    <div class="text-4xl sm:text-5xl font-extrabold text-slate-900 tracking-tight">${w.en}</div>
-                    <div class="text-lg font-medium text-indigo-600">${w.ipa}</div>
-                  </div>
-                  <div class="flex items-center justify-center gap-2">
-                    <button type="button" data-speak="${w.en}" class="px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs sm:text-sm font-semibold flex items-center gap-1.5"><i data-lucide="volume-2" class="w-4 h-4"></i> Nghe (A)</button>
-                    <button type="button" data-speak-slow="${w.en}" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold">Đọc chậm</button>
-                  </div>
-                ` : `
-                  <div class="space-y-2">
-                    <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Nghĩa tiếng Việt</div>
-                    <div class="text-3xl sm:text-4xl font-extrabold text-slate-900">${w.vi}</div>
-                    <p class="text-sm text-slate-500 max-w-md mx-auto pt-1">${w.usage}</p>
-                  </div>
-                `}
-
-                ${s.frontLang === 'vi' ? `
-                <div class="max-w-md mx-auto pt-2 space-y-2">
-                  <div class="flex gap-2">
-                    <input type="text" id="card-recall-input" value="${s.typedValue.replace(/"/g, '&quot;')}" placeholder="Gõ từ tiếng Anh tương ứng rồi nhấn Enter..." autocomplete="off" class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-indigo-500 outline-none text-sm" />
-                    <button type="button" id="card-check-recall-btn" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold">Kiểm tra</button>
-                  </div>
-                  <div class="flex items-center justify-between text-xs px-1">
-                    <button type="button" id="card-hint-btn" class="text-indigo-600 hover:underline font-semibold">Gợi ý chữ cái đầu</button>
-                    ${hintText ? `<span class="font-bold text-amber-700">Gợi ý: ${hintText}</span>` : ''}
-                  </div>
-                  ${s.recallResult === 'correct' ? `<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">Chính xác! "${w.en}"</div>` : ''}
-                  ${s.recallResult === 'wrong' ? `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">Chưa khớp! Bấm Lật thẻ bên dưới để xem đáp án.</div>` : ''}
-                </div>
-                ` : '<p class="text-xs text-slate-400">Nghe phát âm, đoán nghĩa trong đầu rồi bấm lật thẻ (hoặc chọn <strong>Mặt trước: Việt</strong> để tự gõ từ).</p>'}
-              </div>
-              <button type="button" id="card-flip-btn" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm flex items-center justify-center gap-2">
-                <i data-lucide="rotate-cw" class="w-4 h-4"></i> Lật xem đáp án &amp; ví dụ (Space)
-              </button>
-            ` : `
-              <div class="space-y-4 py-1">
-                <div class="flex flex-wrap items-center justify-between gap-3 bg-indigo-50/70 border border-indigo-100 rounded-2xl p-4">
-                  <div>
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-2xl sm:text-3xl font-extrabold text-slate-900">${w.en}</span>
-                      <span class="text-sm font-medium text-indigo-600">${w.ipa}</span>
-                    </div>
-                    <div class="text-lg font-extrabold text-emerald-700 mt-1">${w.vi}</div>
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <button type="button" data-speak="${w.en}" class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1.5"><i data-lucide="volume-2" class="w-4 h-4"></i> Nghe</button>
-                    <button type="button" data-speak-slow="${w.en}" class="px-2.5 py-2 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-xs font-semibold">Chậm</button>
-                  </div>
-                </div>
-
-                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70">
-                  <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Cách dùng</div>
-                  <p class="text-sm text-slate-700 font-medium mt-0.5">${w.usage}</p>
-                </div>
-
-                <div class="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200/70 space-y-1.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Câu ví dụ thực tế</span>
-                    <div class="flex items-center gap-1.5">
-                      <button type="button" id="toggle-blank-btn" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[11px] font-semibold text-emerald-700">${s.revealBlank ? 'Ẩn từ khóa' : 'Hiện từ khóa'}</button>
-                      <button type="button" data-speak="${w.exEn}" class="p-1.5 rounded-lg bg-white border border-emerald-200 text-emerald-700"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
-                    </div>
-                  </div>
-                  <div class="text-base font-bold text-slate-900">${s.revealBlank ? w.exEn : w.exBlank}</div>
-                  <div class="text-xs sm:text-sm text-slate-600">${w.exVi}</div>
-                </div>
-
-                <!-- 4-Level SRS Rating -->
-                <div class="space-y-1.5 pt-1">
-                  <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center">Đánh giá mức độ nhớ (Thuật toán SRS tự lên lịch ôn)</div>
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <button type="button" data-srs-rate="0" class="py-2.5 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">
-                      Quên (1)<span class="block text-[10px] font-medium opacity-80">Ôn lại hôm nay</span>
-                    </button>
-                    <button type="button" data-srs-rate="1" class="py-2.5 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold">
-                      Khó (2)<span class="block text-[10px] font-medium opacity-80">Ôn sau 1 ngày</span>
-                    </button>
-                    <button type="button" data-srs-rate="2" class="py-2.5 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold">
-                      Tốt (3)<span class="block text-[10px] font-medium opacity-80">Ôn sau 3 ngày</span>
-                    </button>
-                    <button type="button" data-srs-rate="3" class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
-                      Dễ (4)<span class="block text-[10px] font-medium text-emerald-100">Ôn sau 14 ngày</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            `}
-
-            <div class="hidden sm:flex items-center justify-center gap-4 pt-2 border-t border-slate-100 text-[11px] text-slate-400 font-medium">
-              <span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold">A</kbd> Phát âm</span>
-              <span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold">Space</kbd> Lật thẻ</span>
-              <span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold">1–4</kbd> Chấm điểm SRS</span>
-            </div>
-          </div>
-        `;
+        container.innerHTML = topBar + renderEnglishFlashcard(s);
       }
 
       // B. SPEAKING PRACTICE (Speech-to-Text Pronunciation Scoring)
@@ -6557,55 +6480,14 @@
         const w = words[idx];
         const isDone = learned.has(w.id);
 
-        mainContent = `
-          <div class="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-5 text-center">
-            <div class="flex items-center justify-between text-xs font-bold text-slate-400 pb-3 border-b border-slate-100">
-              <span>THẺ ${idx + 1} / ${words.length} · ${curTopic.title}</span>
-              <button type="button" id="zh-toggle-pinyin" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
-                ${ui.zhShowPinyin ? 'Ẩn Pinyin' : 'Hiện Pinyin'}
-              </button>
-            </div>
-
-            <div class="py-4 space-y-3">
-              <div class="text-5xl sm:text-6xl font-extrabold text-slate-900 tracking-wide">${w.hanzi}</div>
-              ${ui.zhShowPinyin ? `<div class="text-xl font-bold text-rose-600">${w.pinyin}</div>` : '<div class="text-xs text-slate-400">(Đang ẩn Pinyin để luyện nhớ chữ Hán)</div>'}
-              <div class="flex items-center justify-center gap-2 pt-2">
-                <button type="button" data-speak-zh="${w.hanzi}" class="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs sm:text-sm font-bold flex items-center gap-1.5">
-                  <i data-lucide="volume-2" class="w-4 h-4"></i> Nghe tiếng Trung
-                </button>
-                <button type="button" data-speak-zh-slow="${w.hanzi}" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold">
-                  Đọc chậm
-                </button>
-              </div>
-            </div>
-
-            ${ui.zhFlipped ? `
-              <div class="space-y-3 text-left bg-rose-50/50 border border-rose-100 rounded-2xl p-4 sm:p-5">
-                <div class="text-center text-2xl font-extrabold text-emerald-700">${w.vi}</div>
-                <div class="bg-white rounded-xl p-3.5 border border-rose-100 flex items-start justify-between gap-2">
-                  <div class="space-y-0.5">
-                    <div class="text-base font-bold text-slate-900">${w.exZh}</div>
-                    <div class="text-xs font-semibold text-rose-600">${w.exPy}</div>
-                    <div class="text-xs text-slate-600">${w.exVi}</div>
-                  </div>
-                  <button type="button" data-speak-zh="${w.exZh}" class="p-2 rounded-lg bg-rose-50 text-rose-600 shrink-0"><i data-lucide="volume-2" class="w-4 h-4"></i></button>
-                </div>
-              </div>
-            ` : `
-              <button type="button" id="zh-flip-btn" class="w-full py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-xs">
-                Lật xem nghĩa &amp; câu ví dụ
-              </button>
-            `}
-
-            <div class="grid grid-cols-12 gap-2 pt-2 border-t border-slate-100">
-              <button type="button" id="zh-prev-card" class="col-span-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold">Trước</button>
-              <button type="button" data-zh-toggle="${w.id}" class="col-span-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold ${isDone ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}">
-                ${isDone ? 'Đã thuộc từ này ✓' : 'Đánh dấu đã thuộc (+10 XP)'}
-              </button>
-              <button type="button" id="zh-next-card" class="col-span-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold">${idx+1===words.length?'Kết thúc':'Tiếp'}</button>
-            </div>
-          </div>
-        `;
+        mainContent = `<article class="fc-panel fc-zh" data-fc-face="${ui.zhFlipped?'back':'front'}">
+          <div class="fc-head"><div class="fc-meta"><strong>Thẻ ${idx+1}/${words.length}</strong><span>${isDone?'✓ Đã thuộc':'Đang học'}</span></div><button type="button" id="zh-toggle-pinyin" class="fc-btn fc-small" aria-pressed="${!!ui.zhShowPinyin}">${ui.zhShowPinyin?'Ẩn Pinyin':'Hiện Pinyin'}</button></div>
+          <div class="fc-progress" role="progressbar" aria-label="Vị trí trong bộ thẻ" aria-valuemin="1" aria-valuemax="${words.length}" aria-valuenow="${idx+1}"><span style="width:${(idx+1)/words.length*100}%"></span></div>
+          <div class="fc-prompt fc-zh-prompt"><div class="fc-word-area"><small class="fc-kicker">CHỮ HÁN</small><h2 class="fc-word" lang="zh-Hans">${fcEscape(w.hanzi)}</h2><p class="fc-ipa">${ui.zhShowPinyin?fcEscape(w.pinyin):'Pinyin đang ẩn'}</p><div class="fc-tools">${fcAudio(w.hanzi,'zh',false,'Nghe')}${fcAudio(w.hanzi,'zh',true,'Chậm')}</div></div></div>
+          <div class="fc-content" aria-live="polite">${ui.zhFlipped?`<div class="fc-meaning"><small class="fc-kicker">NGHĨA</small><h3>${fcEscape(w.vi)}</h3></div><div class="fc-example"><div class="fc-example-head"><small class="fc-kicker">VÍ DỤ</small>${fcAudio(w.exZh,'zh',false,'Nghe câu')}</div><p class="fc-sentence" lang="zh-Hans">${fcEscape(w.exZh)}</p><p class="fc-ipa fc-example-pinyin">${fcEscape(w.exPy)}</p><p class="fc-translation">${fcEscape(w.exVi)}</p></div>`:`<div class="fc-question"><strong>Bạn có nhớ nghĩa của chữ này không?</strong><p>Nghe cách đọc, nhớ nghĩa rồi mở đáp án.</p></div>`}</div>
+          <div class="fc-bottom">${ui.zhFlipped?`<div class="fc-rating-head"><strong>Tự đánh giá</strong><button type="button" id="zh-flip-btn" class="fc-text-btn">Lật lại</button></div><button type="button" data-zh-toggle="${fcEscape(w.id)}" aria-pressed="${isDone}" class="fc-btn ${isDone?'':'fc-primary'} fc-reveal">${isDone?'✓ Đã thuộc · bấm để bỏ đánh dấu':'Đánh dấu đã thuộc (+10 XP)'}</button>`:`<button type="button" id="zh-flip-btn" class="fc-btn fc-primary fc-reveal">Xem nghĩa &amp; ví dụ</button>`}</div>
+          <div class="fc-zh-nav"><button type="button" id="zh-prev-card" class="fc-btn" ${idx===0?'disabled':''}>← Trước</button><span>Thẻ ${idx+1} / ${words.length}</span><button type="button" id="zh-next-card" class="fc-btn">${idx+1===words.length?'Kết thúc':'Tiếp →'}</button></div>
+        </article>`;
       } else if (ui.zhMode === 'quiz') {
         const qList = ui.zhQuizItems || [];
         if (!qList.length) {
@@ -7152,7 +7034,7 @@
     // ==================== CARD & DICTATION HELPERS ====================
     function advanceCardWithSrs(quality) {
       const s = ui.session;
-      if (!s || (s.type !== 'cards' && s.type !== 'srs_cards')) return;
+      if (!s || (s.type !== 'cards' && s.type !== 'srs_cards') || s.done || !s.flipped || !Number.isInteger(quality) || quality < 0 || quality > 3) return;
       const w = s.items[s.idx];
       updateSrsWord(w.id, quality);
       if (quality >= 2) addXp(5);
@@ -7160,7 +7042,7 @@
       if (s.idx + 1 < s.items.length) {
         s.idx += 1;
         s.flipped = false;
-        s.revealBlank = false;
+        s.hideExample = false;
         s.typedValue = '';
         s.recallResult = null;
         s.hintLevel = 0;
@@ -7332,9 +7214,9 @@
       if (e.target.closest('#toggle-zen-btn')) { setZenMode(!ui.zenMode); renderStudySession(); return; }
 
       // Flashcard actions
-      const flBtn = e.target.closest('[data-front-lang]'); if (flBtn && ui.session) { ui.session.frontLang = flBtn.dataset.frontLang; ui.session.flipped = false; renderStudySession(); return; }
-      if (e.target.closest('#card-flip-btn') && ui.session) { ui.session.flipped = true; renderStudySession(); return; }
-      if (e.target.closest('#toggle-blank-btn') && ui.session) { ui.session.revealBlank = !ui.session.revealBlank; renderStudySession(); return; }
+      const flBtn = e.target.closest('[data-front-lang]'); if (flBtn && ui.session) { const s = ui.session; if (s.frontLang !== flBtn.dataset.frontLang) { s.frontLang = flBtn.dataset.frontLang; s.flipped = false; s.hideExample = false; s.typedValue = ''; s.recallResult = null; s.hintLevel = 0; renderStudySession(); } return; }
+      if (e.target.closest('#card-flip-btn') && ui.session) { ui.session.flipped = !ui.session.flipped; renderStudySession(); return; }
+      if (e.target.closest('#toggle-blank-btn') && ui.session) { ui.session.hideExample = !ui.session.hideExample; renderStudySession(); return; }
       if (e.target.closest('#card-hint-btn') && ui.session) { ui.session.hintLevel += 1; renderStudySession(); return; }
       if (e.target.closest('#card-check-recall-btn')) { checkCardRecall(); return; }
       const srsRateBtn = e.target.closest('[data-srs-rate]');
@@ -8245,7 +8127,7 @@
         return;
       }
       if (e.target.closest('#zh-toggle-pinyin')) { ui.zhShowPinyin = !ui.zhShowPinyin; renderChinesePage(); return; }
-      if (e.target.closest('#zh-flip-btn')) { ui.zhFlipped = true; renderChinesePage(); return; }
+      if (e.target.closest('#zh-flip-btn')) { ui.zhFlipped = !ui.zhFlipped; renderChinesePage(); return; }
       if (e.target.closest('#zh-prev-card')) { ui.zhCardIdx = Math.max(0, (ui.zhCardIdx || 0) - 1); ui.zhFlipped = false; renderChinesePage(); return; }
       if (e.target.closest('#zh-next-card')) {
         const curTopic = ZH_TOPICS.find(t => t.id === ui.zhTopicId) || ZH_TOPICS[0];
@@ -8665,11 +8547,13 @@
         return;
       }
       const s = ui.session;
-      if (!s || (s.type !== 'cards' && s.type !== 'srs_cards') || s.done) return;
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || tag === 'select' || e.target?.isContentEditable || document.querySelector('dialog[open]') || ['notebook-drawer','account-modal','reset-modal'].some(id => { const el=document.getElementById(id); return el && !el.classList.contains('hidden'); })) return;
+      const page = document.getElementById('page-study');
+      if (!s || (s.type !== 'cards' && s.type !== 'srs_cards') || s.done || !page || page.classList.contains('hidden') || !page.getClientRects().length) return;
       const w = s.items[s.idx];
       if (!w) return;
-      if (e.key === 'a' || e.key === 'A') { e.preventDefault(); speakText(w.en); }
-      else if (e.code === 'Space') { e.preventDefault(); s.flipped = !s.flipped; renderStudySession(); }
+      if ((e.key === 'a' || e.key === 'A') && (s.frontLang === 'en' || s.flipped)) { e.preventDefault(); speakText(w.en); }
+      else if (e.code === 'Space' && !e.target?.closest?.('button,summary,a')) { e.preventDefault(); s.flipped = !s.flipped; renderStudySession(); }
       else if (s.flipped && ['1', '2', '3', '4'].includes(e.key)) { e.preventDefault(); advanceCardWithSrs(Number(e.key) - 1); }
     });
 
