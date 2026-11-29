@@ -512,7 +512,7 @@
         btn.classList.toggle('aio-nav-active', active);
         btn.classList.toggle('text-slate-700', !active);
       });
-      const activeLang = (state.mainNav === 'chinese' || (state.mainNav === 'typing' && ui.typingLang === 'zh') || (state.mainNav === 'bank' && ui.bankLang === 'zh') || (state.mainNav === 'tutor' && ui.aiLang === 'zh') || (state.mainNav === 'dictionary' && ui.dictLang === 'zh')) ? 'zh' : 'en';
+      const activeLang = (state.mainNav === 'chinese' || (state.mainNav === 'typing' && ui.typingLang === 'zh') || (state.mainNav === 'bank' && ui.bankLang === 'zh') || (state.mainNav === 'tutor' && ui.aiLang === 'zh') || (state.mainNav === 'dictionary' && ui.dictLang === 'zh') || (state.mainNav === 'grammar' && ui.aioGrammarLang === 'zh') || (state.mainNav === 'pronunciation' && ui.pronLang === 'zh') || (state.mainNav === 'videos' && ui.videoLangFilter === 'zh') || (state.mainNav === 'exercises' && ui.exLang === 'zh')) ? 'zh' : 'en';
       document.querySelectorAll('.global-lang-btn').forEach(btn => {
         const isOn = btn.dataset.globalLang === activeLang;
         btn.classList.toggle('bg-white', isOn);
@@ -532,7 +532,10 @@
       ui.session = null;
       setZenMode(false);
       state.mainNav = navName;
+      if (navName === 'roadmap') ui.rmEnDetail = false;
+      if (navName === 'chinese') ui.rmZhDetail = null;
       if (navName === 'ipa') state.activeTrack = 'ipa';
+      if (navName === 'roadmap') state.activeTrack = 'vocab';
       saveState();
 
       document.querySelectorAll('.page-section').forEach(s => s.classList.add('hidden'));
@@ -594,6 +597,7 @@
       ui.session = null;
       setZenMode(false);
       state.activeTrack = trackName;
+      ui.rmEnDetail = true;
       state.mainNav = trackName === 'ipa' ? 'ipa' : 'roadmap';
       saveState();
       document.querySelectorAll('.page-section').forEach(s => s.classList.add('hidden'));
@@ -605,6 +609,7 @@
 
     // ==================== ROADMAP PAGE ====================
     function renderRoadmapPage() {
+      if (window.EngStartRoadmaps?.english()) { updateHeader(); refreshIcons(); return; }
       document.querySelectorAll('.track-btn').forEach(btn => {
         const active = btn.dataset.track === state.activeTrack;
         btn.className = `track-btn px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
@@ -6540,6 +6545,7 @@
       const pct = totalZh ? Math.round((doneZh / totalZh) * 100) : 0;
       const curTopic = ZH_TOPICS.find(t => t.id === ui.zhTopicId) || ZH_TOPICS[0];
 
+      if (window.EngStartRoadmaps?.showChineseOverview()) { window.EngStartRoadmaps.chinese(''); refreshIcons(); return; }
       // Build active sub-view (list / flashcard / quiz)
       let mainContent = '';
 
@@ -6684,82 +6690,18 @@
         `;
       }
 
-      el.innerHTML = `
-        <!-- Chinese Hero Strip -->
-        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
-          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div>
-              <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold uppercase tracking-wider">
-                Tiếng Trung từ con số 0 · HSK 1 (Giản thể + Pinyin)
-              </div>
-              <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">Học Tiếng Trung Giao Tiếp (120 từ HSK 1–2 & Hội thoại)</h1>
-              <p class="text-sm text-slate-600 mt-1">Làm quen 4 thanh điệu Pinyin, học 120 từ giao tiếp chia 12 chủ đề với giọng đọc bản xứ (zh-CN), Thẻ ghi nhớ ẩn/hiện Pinyin và trắc nghiệm nhanh.</p>
-            </div>
-            <div class="bg-slate-100 p-1 rounded-xl inline-flex text-xs font-bold shrink-0 self-start">
-              <button type="button" data-zh-mode="list" class="px-3.5 py-2 rounded-lg ${ui.zhMode === 'list' ? 'bg-white text-rose-600 shadow-2xs' : 'text-slate-600'}">Danh sách từ</button>
-              <button type="button" data-zh-mode="card" class="px-3.5 py-2 rounded-lg ${ui.zhMode === 'card' ? 'bg-white text-rose-600 shadow-2xs' : 'text-slate-600'}">Thẻ ghi nhớ</button>
-              <button type="button" data-zh-mode="quiz" class="px-3.5 py-2 rounded-lg ${ui.zhMode === 'quiz' ? 'bg-white text-rose-600 shadow-2xs' : 'text-slate-600'}">Trắc nghiệm</button>
-              <button type="button" data-zh-mode="dialogue" class="px-3.5 py-2 rounded-lg ${ui.zhMode === 'dialogue' ? 'bg-white text-rose-600 shadow-2xs' : 'text-slate-600'}">Hội thoại</button>
-            </div>
-          </div>
-
-          <!-- 4 Pinyin Tones Bar -->
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
-            ${ZH_TONES.map(t => `
-              <button type="button" data-speak-zh="${t.sample}" class="text-left p-3 rounded-xl bg-rose-50/40 hover:bg-rose-50 border border-rose-100 transition-colors">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-extrabold text-rose-700">${t.mark}</span>
-                  <i data-lucide="volume-2" class="w-3.5 h-3.5 text-rose-500"></i>
-                </div>
-                <div class="text-lg font-extrabold text-slate-900 mt-0.5">${t.sample} <span class="text-sm font-bold text-rose-600">${t.pinyin}</span> <span class="text-xs font-normal text-slate-500">(${t.meaning})</span></div>
-                <div class="text-[11px] text-slate-500 mt-1 leading-snug">${t.desc}</div>
-              </button>
-            `).join('')}
-          </div>
-        </div>
-
-        <!-- 2-Column Chinese Topics -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <aside class="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3">
-            <div class="space-y-1.5 pb-2 border-b border-slate-100">
-              <div class="flex items-center justify-between text-xs font-bold">
-                <span class="text-slate-600">Tiến độ Tiếng Trung</span>
-                <span class="text-rose-600">${doneZh}/${totalZh} từ (${pct}%)</span>
-              </div>
-              <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div class="h-full bg-gradient-to-r from-rose-500 to-amber-500 rounded-full transition-all" style="width: ${pct}%"></div>
-              </div>
-            </div>
-            <div class="space-y-1.5 max-h-[500px] overflow-y-auto pr-1">
-              ${ZH_TOPICS.map(t => {
-                const active = t.id === curTopic.id;
-                const dCount = t.words.filter(w => learned.has(w.id)).length;
-                return `
-                  <button type="button" data-zh-topic="${t.id}" class="w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2 ${active ? 'bg-rose-600 border-rose-600 text-white shadow-xs' : 'bg-slate-50/70 border-transparent hover:border-rose-200 text-slate-800'}">
-                    <div>
-                      <div class="text-xs font-bold ${active ? 'text-rose-100' : 'text-rose-600'}">Chủ đề ${t.num}</div>
-                      <div class="text-sm font-bold">${t.title}</div>
-                      <div class="text-[11px] ${active ? 'text-rose-100' : 'text-slate-500'}">${dCount}/${t.words.length} từ đã thuộc</div>
-                    </div>
-                    <i data-lucide="chevron-right" class="w-4 h-4 shrink-0"></i>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-          </aside>
-
-          <div class="lg:col-span-8 space-y-4">
-            <div class="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="text-lg font-extrabold text-slate-900">Chủ đề ${curTopic.num}: ${curTopic.title}</h2>
-                <p class="text-xs text-slate-500">${curTopic.desc}</p>
-              </div>
-            </div>
-            ${mainContent}
-          </div>
-        </div>
-      `;
+      if (window.EngStartRoadmaps) window.EngStartRoadmaps.chinese(mainContent);
+      else el.innerHTML = mainContent;
       refreshIcons();
+    }
+
+    function markZhStep(topicId, step, xp, message) {
+      if (!ZH_TOPICS.some(t => t.id === topicId)) return;
+      if (!state.zhLessonProgress || typeof state.zhLessonProgress !== 'object') state.zhLessonProgress = {};
+      const previous = state.zhLessonProgress[topicId] || {};
+      if (previous[step] === true) return;
+      state.zhLessonProgress[topicId] = { ...previous, [step]: true };
+      addXp(xp, message);
     }
 
     function startChineseQuiz() {
@@ -6767,7 +6709,8 @@
       const allZh = ZH_TOPICS.flatMap(t => t.words);
       const selected = shuffleArray(curTopic.words).slice(0, 6);
       ui.zhQuizItems = selected.map(w => {
-        const others = shuffleArray(allZh.filter(x => x.id !== w.id)).slice(0, 3);
+        const seen = new Set([w.vi]);
+        const others = shuffleArray(allZh).filter(x => { if (seen.has(x.vi)) return false; seen.add(x.vi); return true; }).slice(0, 3);
         return {
           word: w,
           options: shuffleArray([w, ...others]).map(x => ({ label: x.vi, isCorrect: x.id === w.id }))
@@ -7707,7 +7650,8 @@
           const units = src[lang] || src.en;
           units.forEach(u => u.points.forEach((pt, idx) => {
             if (`${lang}-${u.num}-${idx}` === gKey && pt.check && pickedIdx === pt.check.ans) {
-              addXp(5, 'Đúng câu kiểm tra ngữ pháp (+5 XP)');
+              if (!state.roadmapGrammarChecks || typeof state.roadmapGrammarChecks !== 'object') state.roadmapGrammarChecks = {};
+              if (state.roadmapGrammarChecks[gKey] !== true) { state.roadmapGrammarChecks[gKey] = true; addXp(5, 'Đúng câu kiểm tra ngữ pháp (+5 XP)'); }
             }
           }));
           renderAioGrammarPage();
@@ -8305,7 +8249,7 @@
       if (e.target.closest('#zh-next-card')) {
         const curTopic = ZH_TOPICS.find(t => t.id === ui.zhTopicId) || ZH_TOPICS[0];
         if ((ui.zhCardIdx || 0) + 1 >= curTopic.words.length) {
-          markZhStep(curTopic.id, 'cards', 15, 'Hoàn thành học thẻ Tiếng Trung! (+3 ⭐)');
+          markZhStep(curTopic.id, 'cards', 15, 'Hoàn thành học thẻ Tiếng Trung! (+15 XP)');
           ui.zhMode = 'overview';
           ui.zhCardIdx = 0;
         } else {
@@ -8404,7 +8348,7 @@
         else {
           ui.zhQuizDone = true;
           if (ui.zhQuizScore >= 4) {
-            markZhStep(ui.zhTopicId, 'quiz', 20, 'Vượt qua Trắc nghiệm Tiếng Trung! (+3 ⭐)');
+            markZhStep(ui.zhTopicId, 'quiz', 20, 'Vượt qua trắc nghiệm Tiếng Trung! (+20 XP)');
             if (typeof confetti === 'function') confetti({ particleCount: 70, spread: 65, origin: { y: 0.7 } });
           } else {
             addXp(ui.zhQuizScore * 5, `Hoàn thành Trắc nghiệm Tiếng Trung! (+${ui.zhQuizScore * 5} XP)`);
