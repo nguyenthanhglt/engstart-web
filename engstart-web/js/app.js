@@ -164,8 +164,9 @@
       try {
         if (_zhAudioEl) { _zhAudioEl.pause(); _zhAudioEl = null; }
         const isHttp = window.location && window.location.protocol.startsWith('http');
+        const zhLang = (state && state.settings && state.settings.zhAccent === 'tw') ? 'zh-TW' : 'zh-CN';
         const primaryUrl = isHttp
-          ? `/api/tts?lang=zh-CN&text=${encodeURIComponent(text.slice(0, 160))}`
+          ? `/api/tts?lang=${zhLang}&text=${encodeURIComponent(text.slice(0, 160))}`
           : `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text.slice(0, 80))}&le=zh`;
         const audio = new Audio(primaryUrl);
         audio.playbackRate = Math.max(0.65, Math.min(1.2, rate || 1.0));
@@ -177,7 +178,7 @@
             if ('speechSynthesis' in window) {
               window.speechSynthesis.cancel();
               const u = new SpeechSynthesisUtterance(text);
-              u.lang = 'zh-CN';
+              u.lang = zhLang;
               u.rate = rate || state.speechRate || 0.92;
               window.speechSynthesis.speak(u);
             }

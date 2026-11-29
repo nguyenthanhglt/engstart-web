@@ -11,6 +11,7 @@
     cert: 'none',
     level: 'A2',
     accent: 'uk',
+    zhAccent: 'cn',
     theme: 'light',
     motion: 'full',
     typingSound: true,
@@ -73,13 +74,16 @@
   }
 
   function playAccentSample(accent) {
-    const lang = accent === 'us' ? 'en-US' : 'en-GB';
-    const url = '/api/tts?lang=' + encodeURIComponent(lang) + '&text=tomato';
+    let lang = 'en-GB', sampleText = 'tomato';
+    if (accent === 'us') { lang = 'en-US'; sampleText = 'tomato'; }
+    else if (accent === 'cn') { lang = 'zh-CN'; sampleText = '你好，很高兴认识你'; }
+    else if (accent === 'tw') { lang = 'zh-TW'; sampleText = '你好，很高興認識你'; }
+    const url = '/api/tts?lang=' + encodeURIComponent(lang) + '&text=' + encodeURIComponent(sampleText);
     try {
       const a = new Audio(url);
       a.play().catch(() => {
         if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
-          const u = new SpeechSynthesisUtterance('tomato');
+          const u = new SpeechSynthesisUtterance(sampleText);
           u.lang = lang;
           window.speechSynthesis.speak(u);
         }
@@ -284,24 +288,45 @@
               </div>
             </section>
 
-            <!-- GIỌNG TIẾNG ANH -->
-            <section id="ps-voice" class="ps45-card ps45-grid-bg ps45-sky space-y-3">
-              <div class="ps45-card-title"><h3>🔊 Giọng tiếng Anh.</h3></div>
-              <p class="text-xs text-slate-600 -mt-2">Đổi cả giọng đọc và phiên âm IPA chuẩn bản xứ.</p>
-              <div class="ps45-accent-grid">
-                <div role="button" tabindex="0" data-ps="accent" data-val="uk" class="ps45-accent-card ${s.accent === 'uk' ? 'is-active' : ''}">
-                  <div>
-                    <div class="text-sm font-extrabold">Anh–Anh <span class="text-[11px] font-semibold opacity-80">Mặc định</span></div>
-                    <div class="text-xs font-mono opacity-85 mt-0.5">tomato /təˈmɑːtəʊ/</div>
+            <!-- GIỌNG ĐỌC ANH & TRUNG -->
+            <section id="ps-voice" class="ps45-card ps45-grid-bg ps45-sky space-y-3.5">
+              <div class="ps45-card-title"><h3>🔊 Giọng đọc (Anh &amp; Trung).</h3></div>
+              <div class="space-y-2">
+                <span class="ps45-label" style="margin-bottom:2px;">🇬🇧 Tiếng Anh (đổi giọng đọc &amp; phiên âm IPA)</span>
+                <div class="ps45-accent-grid">
+                  <div role="button" tabindex="0" data-ps="accent" data-val="uk" class="ps45-accent-card ${s.accent === 'uk' ? 'is-active' : ''}">
+                    <div>
+                      <div class="text-sm font-extrabold">Anh–Anh <span class="text-[11px] font-semibold opacity-80">Mặc định</span></div>
+                      <div class="text-xs font-mono opacity-85 mt-0.5">tomato /təˈmɑːtəʊ/</div>
+                    </div>
+                    <button type="button" data-ps="sample-accent" data-val="uk" class="w-8 h-8 rounded-full flex items-center justify-center bg-black/10 hover:bg-black/20 shrink-0" title="Nghe thử Anh–Anh">🔊</button>
                   </div>
-                  <button type="button" data-ps="sample-accent" data-val="uk" class="w-8 h-8 rounded-full flex items-center justify-center bg-black/10 hover:bg-black/20 shrink-0" title="Nghe thử Anh–Anh">🔊</button>
+                  <div role="button" tabindex="0" data-ps="accent" data-val="us" class="ps45-accent-card ${s.accent === 'us' ? 'is-active' : ''}">
+                    <div>
+                      <div class="text-sm font-extrabold">Anh–Mỹ <span class="text-[11px] font-semibold opacity-80">Giọng Mỹ</span></div>
+                      <div class="text-xs font-mono opacity-85 mt-0.5">tomato /təˈmeɪtoʊ/</div>
+                    </div>
+                    <button type="button" data-ps="sample-accent" data-val="us" class="w-8 h-8 rounded-full flex items-center justify-center bg-black/10 hover:bg-black/20 shrink-0" title="Nghe thử Anh–Mỹ">🔊</button>
+                  </div>
                 </div>
-                <div role="button" tabindex="0" data-ps="accent" data-val="us" class="ps45-accent-card ${s.accent === 'us' ? 'is-active' : ''}">
-                  <div>
-                    <div class="text-sm font-extrabold">Anh–Mỹ <span class="text-[11px] font-semibold opacity-80">Giọng Mỹ</span></div>
-                    <div class="text-xs font-mono opacity-85 mt-0.5">tomato /təˈmeɪtoʊ/</div>
+              </div>
+              <div class="space-y-2 pt-1 border-t border-sky-200/70">
+                <span class="ps45-label" style="margin-bottom:2px;">🇨🇳 Tiếng Trung (giọng đọc Phổ thông)</span>
+                <div class="ps45-accent-grid">
+                  <div role="button" tabindex="0" data-ps="zh-accent" data-val="cn" class="ps45-accent-card ${s.zhAccent !== 'tw' ? 'is-active' : ''}">
+                    <div>
+                      <div class="text-sm font-extrabold">Phổ thông <span class="text-[11px] font-semibold opacity-80">Đại lục</span></div>
+                      <div class="text-xs font-mono opacity-85 mt-0.5">你好 nǐ hǎo · zh-CN</div>
+                    </div>
+                    <button type="button" data-ps="sample-accent" data-val="cn" class="w-8 h-8 rounded-full flex items-center justify-center bg-black/10 hover:bg-black/20 shrink-0" title="Nghe thử Phổ thông Đại lục">🔊</button>
                   </div>
-                  <button type="button" data-ps="sample-accent" data-val="us" class="w-8 h-8 rounded-full flex items-center justify-center bg-black/10 hover:bg-black/20 shrink-0" title="Nghe thử Anh–Mỹ">🔊</button>
+                  <div role="button" tabindex="0" data-ps="zh-accent" data-val="tw" class="ps45-accent-card ${s.zhAccent === 'tw' ? 'is-active' : ''}">
+                    <div>
+                      <div class="text-sm font-extrabold">Phổ thông <span class="text-[11px] font-semibold opacity-80">Đài Loan</span></div>
+                      <div class="text-xs font-mono opacity-85 mt-0.5">你好 nǐ hǎo · zh-TW</div>
+                    </div>
+                    <button type="button" data-ps="sample-accent" data-val="tw" class="w-8 h-8 rounded-full flex items-center justify-center bg-black/10 hover:bg-black/20 shrink-0" title="Nghe thử Phổ thông Đài Loan">🔊</button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -492,6 +517,12 @@
       if (act === 'accent') {
         s.accent = val === 'us' ? 'us' : 'uk';
         persist('Đã chọn giọng ' + (s.accent === 'us' ? 'Anh–Mỹ' : 'Anh–Anh'));
+        render();
+        return;
+      }
+      if (act === 'zh-accent') {
+        s.zhAccent = val === 'tw' ? 'tw' : 'cn';
+        persist('Đã chọn giọng tiếng Trung: ' + (s.zhAccent === 'tw' ? 'Đài Loan (zh-TW)' : 'Phổ thông Đại lục (zh-CN)'));
         render();
         return;
       }
