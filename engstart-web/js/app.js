@@ -699,6 +699,7 @@
       const st = getTopicStats(topic);
       const mainEl = document.getElementById('topic-main-panel');
       if (!mainEl) return;
+      if (window.EngStartRoadmaps?.topicEnglish?.(mainEl, topic)) return;
 
       mainEl.innerHTML = `
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-wrap items-center justify-between gap-4">
@@ -6601,7 +6602,7 @@
               <button type="button" data-zh-toggle="${w.id}" class="col-span-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold ${isDone ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}">
                 ${isDone ? 'Đã thuộc từ này ✓' : 'Đánh dấu đã thuộc (+10 XP)'}
               </button>
-              <button type="button" id="zh-next-card" class="col-span-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold">Tiếp</button>
+              <button type="button" id="zh-next-card" class="col-span-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold">${idx+1===words.length?'Kết thúc':'Tiếp'}</button>
             </div>
           </div>
         `;
@@ -6614,7 +6615,7 @@
             <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-4">
               <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto"><i data-lucide="trophy" class="w-8 h-8"></i></div>
               <h3 class="text-2xl font-extrabold text-slate-900">Kết quả: ${ui.zhQuizScore}/${qList.length} câu đúng</h3>
-              <p class="text-sm text-slate-600">Tuyệt vời! Bạn đang làm quen chữ Hán và Pinyin rất nhanh.</p>
+              <p class="text-sm text-slate-600">${ui.zhQuizScore >= 4 ? 'Đã qua bước trắc nghiệm. Bạn có thể tiếp tục.' : 'Cần đúng ít nhất 4/6 câu. Hãy ôn từ và thử lại.'}</p>
               <button type="button" id="zh-restart-quiz" class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold">Làm lại bài kiểm tra</button>
             </div>
           `;
@@ -7327,7 +7328,7 @@
       const startPlace = e.target.closest('[data-start-placement]'); if (startPlace) { startPlacementSession(startPlace.dataset.startPlacement); return; }
 
       // Exit Study / Zen
-      if (e.target.closest('#exit-study-btn') || e.target.closest('#exit-study-btn-2')) { showMainPage(['review', 'bank'].includes(state.mainNav) ? state.mainNav : 'roadmap'); return; }
+      if (e.target.closest('#exit-study-btn') || e.target.closest('#exit-study-btn-2')) { if (window.EngStartRoadmaps?.returnFromStudy?.(ui.session)) return; showMainPage(['review', 'bank'].includes(state.mainNav) ? state.mainNav : 'roadmap'); return; }
       if (e.target.closest('#toggle-zen-btn')) { setZenMode(!ui.zenMode); renderStudySession(); return; }
 
       // Flashcard actions
