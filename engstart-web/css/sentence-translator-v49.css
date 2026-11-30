@@ -1,0 +1,285 @@
+/* EngStart Sentence Translator v49 — inside Dictionary page */
+.st49-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: #F4EFE3;
+  padding: 5px;
+  border-radius: 16px;
+  border: 1px solid #E5DEC9;
+  margin-bottom: 14px;
+}
+
+.st49-tab {
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #57534E;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.st49-tab:hover {
+  color: #1F2937;
+}
+
+.st49-tab.is-active {
+  background: linear-gradient(135deg, #0284C7, #2563EB);
+  color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(2, 132, 199, 0.25);
+}
+
+.st49-wrap {
+  max-width: 920px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+
+.st49-hero {
+  position: relative;
+  border-radius: 22px;
+  padding: 20px 22px;
+  border: 1.5px solid #BAE6FD;
+  background-color: #E8F5FE;
+  background-image:
+    linear-gradient(135deg, rgba(224, 242, 254, 0.94), rgba(237, 233, 254, 0.88)),
+    linear-gradient(to right, rgba(2, 132, 199, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(2, 132, 199, 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 20px 20px, 20px 20px;
+  box-shadow: 0 6px 20px rgba(14, 116, 144, 0.08);
+}
+
+.st49-hero h2 {
+  font-size: 20px;
+  font-weight: 900;
+  color: #0F2942;
+  margin: 0 0 4px;
+}
+
+.st49-hero p {
+  font-size: 13px;
+  color: #475569;
+  margin: 0;
+}
+
+.st49-dirs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.st49-dir {
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1px solid #CBD5E1;
+  background: rgba(255, 255, 255, 0.86);
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.st49-dir.is-active {
+  background: #0F2942;
+  border-color: #0F2942;
+  color: #FFFFFF;
+}
+
+.st49-input-card {
+  background: #FFFDF8;
+  border: 1.5px solid #E6DEC9;
+  border-radius: 20px;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+  box-shadow: 0 4px 14px rgba(74, 58, 34, 0.05);
+}
+
+.st49-textarea {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  border-radius: 14px;
+  border: 1.5px solid #CBD5E1;
+  background: #FFFFFF;
+  padding: 12px 14px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #0F172A;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.st49-textarea:focus {
+  border-color: #0284C7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
+}
+
+.st49-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.st49-sample-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #E5DEC9;
+  background: #FAF6EC;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.st49-sample-btn:hover {
+  border-color: #0284C7;
+  color: #0284C7;
+  background: #F0F9FF;
+}
+
+.st49-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.st49-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.st49-btn:hover:not(:disabled) {
+  border-color: #0284C7;
+  color: #0369A1;
+}
+
+.st49-btn-primary {
+  background: linear-gradient(135deg, #0284C7, #2563EB);
+  border-color: transparent;
+  color: #FFFFFF;
+  padding: 10px 20px;
+  font-size: 13px;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+}
+
+.st49-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  color: #FFFFFF;
+}
+
+.st49-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.st49-result {
+  display: grid;
+  gap: 14px;
+}
+
+.st49-main-card {
+  border-radius: 20px;
+  padding: 20px;
+  background: linear-gradient(135deg, #F0FDF4, #FFFFFF);
+  border: 1.5px solid #86EFAC;
+  box-shadow: 0 6px 18px rgba(22, 163, 74, 0.08);
+  display: grid;
+  gap: 10px;
+}
+
+.st49-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  width: fit-content;
+}
+
+.st49-badge-green { background: #DCFCE7; color: #15803D; }
+.st49-badge-blue { background: #E0F2FE; color: #0369A1; }
+.st49-badge-amber { background: #FEF3C7; color: #B45309; }
+
+.st49-main-text {
+  font-size: clamp(19px, 2.5vw, 24px);
+  font-weight: 900;
+  color: #0F172A;
+  line-height: 1.35;
+}
+
+.st49-sub-text {
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #0369A1;
+}
+
+.st49-alt-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .st49-alt-grid { grid-template-columns: 1fr 1fr; }
+}
+
+.st49-alt-card {
+  border-radius: 18px;
+  padding: 16px;
+  background: #FFFFFF;
+  border: 1.5px solid #E6DEC9;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.st49-explain-card {
+  border-radius: 18px;
+  padding: 16px 18px;
+  background: #FAF6EE;
+  border: 1px solid #E5DEC9;
+  display: grid;
+  gap: 10px;
+}
+
+.st49-kw-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.st49-kw {
+  padding: 5px 11px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #E2D9C5;
+  font-size: 12px;
+  color: #334155;
+}

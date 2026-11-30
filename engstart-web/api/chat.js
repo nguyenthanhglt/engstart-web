@@ -94,6 +94,68 @@ module.exports = async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+    if (body.mode === 'sentence_translate') {
+      const text = String(body.text || '').trim().slice(0, 400);
+      const direction = String(body.direction || 'vi-en').trim();
+      if (!text) return res.status(400).json({ error: 'Vui lòng nhập câu cần dịch.' });
+
+      const dirMap = {
+        'vi-en': { sl: 'vi', tl: 'en', desc: 'Vietnamese into natural, idiomatic native English', subRule: 'IPA pronunciation in slashes (e.g. /.../) for natural and polite' },
+        'en-vi': { sl: 'en', tl: 'vi', desc: 'English into natural, smooth Vietnamese', subRule: 'empty string ""' },
+        'vi-zh': { sl: 'vi', tl: 'zh-CN', desc: 'Vietnamese into natural Simplified Mandarin Chinese', subRule: 'tone-marked Pinyin for natural and polite' },
+        'zh-vi': { sl: 'zh-CN', tl: 'vi', desc: 'Chinese into natural, smooth Vietnamese', subRule: 'empty string ""' }
+      };
+      const cfg = dirMap[direction] || dirMap['vi-en'];
+
+      const trPrompt = `Translate this sentence from ${cfg.desc}.
+Input: "${text.replace(/"/g, '\\"')}"
+Return ONLY valid JSON with these exact keys:
+{
+  "natural": "The most natural, native-sounding translation",
+  "naturalSub": "${cfg.subRule}",
+  "polite": "A more polite / formal / workplace way to say the same thing (or empty string if not applicable)",
+  "politeSub": "${cfg.subRule}",
+  "short": "A shorter, casual everyday spoken version (or empty string if same as natural)",
+  "explain": "1-2 concise sentences in Vietnamese explaining the grammar pattern, nuance, or why native speakers say it this way",
+  "keywords": [{"term": "key phrase from translation", "meaning": "Vietnamese meaning"}]
+}
+Keep keywords to 2-4 useful phrases. No markdown fences, ONLY raw JSON.`;
+
+      try {
+        if (apiKey) {
+          const { parsed, model } = await callGeminiSmart(trPrompt, apiKey);
+          if (parsed && parsed.natural) {
+            return res.status(200).json({ ...parsed, _model: model });
+          }
+        }
+      } catch (e) {}
+
+      // Automatic fallback to Google Translate if Gemini is busy or rate-limited
+      try {
+        const gRes = await fetch(
+          `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(cfg.sl)}&tl=${encodeURIComponent(cfg.tl)}&dt=t&q=${encodeURIComponent(text)}`
+        );
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          const translated = Array.isArray(gData?.[0]) ? gData[0].map(x => (typeof x?.[0] === 'string' ? x[0] : '')).join('').trim() : '';
+          if (translated) {
+            return res.status(200).json({
+              natural: translated,
+              naturalSub: '',
+              polite: '',
+              politeSub: '',
+              short: '',
+              explain: 'Bản dịch nhanh dự phòng (AI đang bận). Bạn có thể thử lại sau ít giây để xem thêm sắc thái lịch sự và giải thích cấu trúc.',
+              keywords: [],
+              _fallback: 'google'
+            });
+          }
+        }
+      } catch (e) {}
+
+      return res.status(502).json({ error: 'Dịch vụ dịch đang bận. Vui lòng thử lại sau vài giây.' });
+    }
+
     if (body.mode === 'reading') {
       const isZhRead = body.lang === 'zh';
       const topic = String(body.topic || (isZhRead ? 'cuộc sống hằng ngày' : 'daily life')).trim().slice(0, 100);
