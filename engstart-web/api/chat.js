@@ -108,6 +108,7 @@ module.exports = async function handler(req, res) {
       const cfg = dirMap[direction] || dirMap['vi-en'];
 
       const trPrompt = `Translate this sentence from ${cfg.desc}.
+Preserve ALL subtle conversational nuances (for example, Vietnamese "Vậy..." -> "..., then?" or "So...", "...được không?" -> "Could I...?" / "Can I...?"). Prefer the most common, practical everyday native phrasing (like "Could I wait right here, then?") over stiff or old-fashioned forms like "Shall I".
 Input: "${text.replace(/"/g, '\\"')}"
 Return ONLY valid JSON with these exact keys:
 {
