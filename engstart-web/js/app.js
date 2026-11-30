@@ -259,47 +259,92 @@
       return { pct, matched };
     }
 
-    function startSpeechCapture(expectedText, onResult) {
+    function startSpeechCapture(expectedText, onResult, lang, onInterim) {
       const Ctor = getSpeechRecognitionCtor();
       if (!Ctor) {
-        showToast('Trình duyệt này chưa hỗ trợ Micro Speech-to-Text (hãy dùng Chrome hoặc Edge).');
+        showToast('Trình duyệt này chưa hỗ trợ Micro Speech-to-Text (hãy dùng Chrome, Edge hoặc Safari mới).');
         return;
       }
-      if (ui.activeRecognition) {
+      if (ui.isListening && ui.activeRecognition) {
         try { ui.activeRecognition.stop(); } catch (e) { /* ignore */ }
+        return;
       }
       try {
         const rec = new Ctor();
-        rec.lang = 'en-US';
-        rec.interimResults = false;
+        const defaultEn = (state && state.settings && state.settings.accent === 'uk') ? 'en-GB' : 'en-US';
+        const defaultZh = (state && state.settings && state.settings.zhAccent === 'tw') ? 'zh-TW' : 'zh-CN';
+        rec.lang = lang ? (lang.startsWith('zh') ? defaultZh : lang) : defaultEn;
+        rec.interimResults = true;
+        rec.continuous = false;
         rec.maxAlternatives = 1;
         ui.isListening = true;
+        ui.speechListening = true;
         ui.activeRecognition = rec;
 
+        let latestTranscript = '';
+        let delivered = false;
+
         rec.onresult = (event) => {
-          const transcript = event.results && event.results[0] && event.results[0][0]
-            ? event.results[0][0].transcript : '';
-          ui.isListening = false;
-          ui.activeRecognition = null;
-          const evalRes = scorePronunciation(expectedText, transcript);
-          onResult({ transcript, ...evalRes });
+          let fullText = '';
+          let hasFinal = false;
+          for (let i = 0; i < event.results.length; i++) {
+            const seg = event.results[i];
+            if (seg && seg[0] && seg[0].transcript) {
+              fullText += seg[0].transcript;
+              if (seg.isFinal) hasFinal = true;
+            }
+          }
+          latestTranscript = fullText.trim();
+          if (typeof onInterim === 'function' && latestTranscript) {
+            onInterim(latestTranscript);
+          }
+          if (hasFinal && !delivered) {
+            delivered = true;
+            ui.isListening = false;
+            ui.speechListening = false;
+            ui.activeRecognition = null;
+            const evalRes = scorePronunciation(expectedText, latestTranscript);
+            onResult({ transcript: latestTranscript, ...evalRes });
+          }
         };
-        rec.onerror = () => {
+        rec.onerror = (ev) => {
           ui.isListening = false;
+          ui.speechListening = false;
           ui.activeRecognition = null;
-          showToast('Chưa nghe rõ giọng nói hoặc chưa cấp quyền Micro. Hãy thử lại!');
-          onResult(null);
+          const code = ev && ev.error ? ev.error : '';
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            showToast('Chưa cấp quyền Micro. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ → Cho phép Micro.');
+          } else if (code === 'no-speech') {
+            showToast('Chưa nghe thấy giọng nói. Hãy bấm lại Micro và đọc rõ hơn nhé.');
+          } else if (code === 'audio-capture') {
+            showToast('Không tìm thấy Micro trên thiết bị của bạn.');
+          } else if (code !== 'aborted') {
+            showToast('Chưa nghe rõ giọng nói. Hãy thử lại nhé!');
+          }
+          if (!delivered) {
+            delivered = true;
+            onResult(latestTranscript ? { transcript: latestTranscript, ...scorePronunciation(expectedText, latestTranscript) } : null);
+          }
         };
         rec.onend = () => {
-          if (ui.isListening) {
-            ui.isListening = false;
-            ui.activeRecognition = null;
-            onResult(null);
+          ui.isListening = false;
+          ui.speechListening = false;
+          ui.activeRecognition = null;
+          if (!delivered) {
+            delivered = true;
+            if (latestTranscript) {
+              const evalRes = scorePronunciation(expectedText, latestTranscript);
+              onResult({ transcript: latestTranscript, ...evalRes });
+            } else {
+              onResult(null);
+            }
           }
         };
         rec.start();
       } catch (e) {
         ui.isListening = false;
+        ui.speechListening = false;
+        ui.activeRecognition = null;
         showToast('Không thể khởi động Micro lúc này.');
         onResult(null);
       }
@@ -1858,10 +1903,14 @@
 
             <div class="space-y-3">
               <div class="flex items-center gap-2">
-                <button type="button" id="oq-trans-mic-btn" class="w-11 h-11 rounded-xl ${ui.speechListening ? 'bg-rose-600 text-white animate-pulse' : 'bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200'} flex items-center justify-center shrink-0" title="Bấm Micro để nói thay vì gõ">
-                  <i data-lucide="mic" class="w-5 h-5"></i>
+                <button type="button" id="oq-trans-mic-btn" class="px-3.5 h-11 rounded-xl ${ui.speechListening ? 'bg-rose-600 text-white animate-pulse shadow-sm' : 'bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200'} flex items-center justify-center gap-1.5 shrink-0 text-xs font-extrabold transition-all" title="${ui.speechListening ? 'Bấm để dừng ghi âm' : 'Bấm Micro để đọc thay vì gõ'}">
+                  <i data-lucide="${ui.speechListening ? 'square' : 'mic'}" class="w-4 h-4"></i>
+                  <span>${ui.speechListening ? 'Đang nghe...' : 'Nói'}</span>
                 </button>
-                <input type="text" id="oq-trans-input" value="${(ui.oqTransInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán hoặc bấm Micro nói...' : 'Gõ câu tiếng Anh hoặc bấm Micro nói...'}" class="flex-1 px-4 py-3 rounded-xl border border-slate-200 text-sm outline-none focus:border-indigo-500" />
+                <input type="text" id="oq-trans-input" value="${(ui.oqTransInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán hoặc bấm nút Nói...' : 'Gõ câu tiếng Anh hoặc bấm nút Nói...'}" class="flex-1 px-4 py-3 rounded-xl border ${ui.speechListening ? 'border-rose-400 ring-2 ring-rose-100' : 'border-slate-200'} text-sm outline-none focus:border-indigo-500" />
+              </div>
+              <div id="oq-trans-mic-status" class="text-xs font-bold ${ui.speechListening ? 'text-rose-600' : 'hidden'}">
+                🔴 Đang nghe giọng ${isZh ? 'Tiếng Trung' : 'Tiếng Anh'}... Hãy đọc rõ câu, chữ sẽ hiện trực tiếp vào ô trên (bấm lại nút để dừng).
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button type="button" id="oq-trans-check-btn" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold">Kiểm tra &amp; Sửa lỗi</button>
@@ -7761,14 +7810,34 @@
       }
       if (e.target.closest('#oq-trans-mic-btn')) {
         const Ctor = getSpeechRecognitionCtor();
-        if (!Ctor) { showToast('Trình duyệt chưa hỗ trợ Micro (hãy dùng Chrome hoặc Edge).'); return; }
+        if (!Ctor) { showToast('Trình duyệt chưa hỗ trợ Micro (hãy dùng Chrome, Edge hoặc Safari mới).'); return; }
+        const reRenderActive = () => { if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage(); };
+        if (ui.isListening && ui.activeRecognition) {
+          try { ui.activeRecognition.stop(); } catch (err) {}
+          return;
+        }
         const isZh = (ui.oqLang || 'en') === 'zh';
-        showToast('Đang lắng nghe câu dịch của bạn...');
-        startSpeechCapture(isZh ? '你好' : 'hello', (res) => {
-          if (res && res.transcript) ui.oqTransInput = res.transcript;
-          renderReviewPage();
-        }, isZh ? 'zh-CN' : 'en-US');
-        renderReviewPage();
+        const targetLang = isZh
+          ? ((state && state.settings && state.settings.zhAccent === 'tw') ? 'zh-TW' : 'zh-CN')
+          : ((state && state.settings && state.settings.accent === 'uk') ? 'en-GB' : 'en-US');
+        showToast(isZh ? 'Đang nghe tiếng Trung... Hãy đọc rõ câu!' : 'Đang nghe tiếng Anh... Hãy đọc rõ câu!');
+        startSpeechCapture(
+          isZh ? '你好' : 'hello',
+          (res) => {
+            if (res && res.transcript) {
+              ui.oqTransInput = res.transcript;
+              showToast('Đã nhận giọng nói! Bấm Kiểm tra & Sửa lỗi để chấm điểm.');
+            }
+            reRenderActive();
+          },
+          targetLang,
+          (liveText) => {
+            ui.oqTransInput = liveText;
+            const inp = document.getElementById('oq-trans-input');
+            if (inp) inp.value = liveText;
+          }
+        );
+        reRenderActive();
         return;
       }
       if (e.target.closest('#oq-trans-check-btn')) {
