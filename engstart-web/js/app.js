@@ -7797,7 +7797,7 @@
         ui.oqTransInput = '';
         ui.oqTransResult = null;
         ui.oqDashActive = false;
-        renderReviewPage();
+        if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage();
         return;
       }
       if (e.target.closest('#oq-trans-next-btn')) {
