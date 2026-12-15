@@ -546,7 +546,8 @@
       }
       if (act === 'export-json') { exportBackup(); return; }
       if (act === 'cloud-sync') {
-        if (typeof pushProgressToCloud === 'function') pushProgressToCloud(false);
+        if (typeof window.syncProgressWithCloud === 'function') window.syncProgressWithCloud(false);
+        else if (typeof pushProgressToCloud === 'function') pushProgressToCloud(false);
         return;
       }
       if (act === 'signout') {

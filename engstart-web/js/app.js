@@ -7137,7 +7137,9 @@
       }
     }
 
-    async function pullProgressFromCloud() {
+    let lastCloudPullAt = 0;
+
+    async function pullProgressFromCloud(silent = true) {
       if (!sbClient || !currentAuthUser) return;
       try {
         const { data, error } = await sbClient
@@ -7146,26 +7148,53 @@
           .eq('user_id', currentAuthUser.id)
           .maybeSingle();
         if (error) throw error;
+        lastCloudPullAt = Date.now();
         if (data && data.payload) {
-          const cloudUpdated = data.payload.updatedAt || 0;
-          const localUpdated = state.updatedAt || 0;
-          if (cloudUpdated >= localUpdated || state.xp === 0) {
+          const cloudUpdated = Number(data.payload.updatedAt || 0);
+          const localUpdated = Number(state.updatedAt || 0);
+          const cloudHasData = (Number(data.payload.xp || 0) > 0) || Boolean(data.payload.engage);
+          const shouldPull = cloudUpdated > localUpdated || (localUpdated === 0 && cloudHasData) || (state.xp === 0 && cloudHasData && cloudUpdated >= localUpdated);
+          if (shouldPull) {
             state = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...data.payload };
-            saveState(true);
+            if (cloudUpdated > 0) state.updatedAt = cloudUpdated;
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+            cloudSyncStatus = 'synced';
             updateHeader();
-            showMainPage(state.mainNav || 'roadmap');
+            if (!ui.session) {
+              showMainPage(state.mainNav || 'home');
+            }
+            if (!silent) showToast('Đã tải tiến độ mới nhất từ đám mây!');
+          } else if (localUpdated > cloudUpdated) {
+            await pushProgressToCloud(silent);
           } else {
-            await pushProgressToCloud(true);
+            cloudSyncStatus = 'synced';
+            if (!silent) showToast('Dữ liệu đã đồng bộ mới nhất giữa các thiết bị!');
           }
-          cloudSyncStatus = 'synced';
         } else {
-          await pushProgressToCloud(true);
+          await pushProgressToCloud(silent);
         }
         renderAuthPanel();
       } catch (e) {
         cloudSyncStatus = 'error';
+        if (!silent) showToast('Không thể đồng bộ với đám mây. Vui lòng thử lại.');
       }
     }
+
+    async function syncProgressWithCloud(silent = false) {
+      if (!sbClient || !currentAuthUser) {
+        if (!silent) showToast('Hãy đăng nhập tài khoản để đồng bộ đám mây.');
+        return;
+      }
+      if (cloudSaveTimer) {
+        clearTimeout(cloudSaveTimer);
+        cloudSaveTimer = null;
+        await pushProgressToCloud(silent);
+        return;
+      }
+      await pullProgressFromCloud(silent);
+    }
+    window.syncProgressWithCloud = syncProgressWithCloud;
+    window.pullProgressFromCloud = pullProgressFromCloud;
 
     async function setupAuthSession() {
       updateAuthGate(true);
@@ -7195,9 +7224,19 @@
           updateAuthGate(false);
           if (event === 'SIGNED_IN' && currentAuthUser) {
             showToast('Đăng nhập thành công! Đang đồng bộ buổi học...');
-            await pullProgressFromCloud();
+            await pullProgressFromCloud(true);
           }
         });
+        if (!window.__engstartAutoSyncBound) {
+          window.__engstartAutoSyncBound = true;
+          const tryAutoPull = () => {
+            if (document.hidden || !sbClient || !currentAuthUser || cloudSaveTimer) return;
+            if (Date.now() - lastCloudPullAt < 8000) return;
+            pullProgressFromCloud(true);
+          };
+          document.addEventListener('visibilitychange', () => { if (!document.hidden) tryAutoPull(); });
+          window.addEventListener('focus', tryAutoPull);
+        }
       } catch (e) {
         updateAuthGate(false);
       }
@@ -7352,7 +7391,7 @@
       const authTabBtn = e.target.closest('[data-auth-tab]');
       if (authTabBtn) { setAuthGateTab(authTabBtn.dataset.authTab); return; }
       if (e.target.closest('#google-signout-btn')) { signOutGoogle(); return; }
-      if (e.target.closest('#manual-cloud-sync-btn')) { pushProgressToCloud(false); return; }
+      if (e.target.closest('#manual-cloud-sync-btn')) { syncProgressWithCloud(false); return; }
       if (e.target.closest('#export-json-btn')) {
         const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
