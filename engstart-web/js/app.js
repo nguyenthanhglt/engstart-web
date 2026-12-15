@@ -186,40 +186,74 @@
 
     // ==================== BULLETPROOF MANDARIN CHINESE AUDIO (NATIVE VOICE + ONLINE FALLBACK) ====================
     let _zhAudioEl = null;
-    function playChineseAudioFallback(text, rate) {
+    function stopAllSpeech() {
       try {
-        if (_zhAudioEl) { _zhAudioEl.pause(); _zhAudioEl = null; }
+        if (_zhAudioEl) { _zhAudioEl.onended = null; _zhAudioEl.onerror = null; _zhAudioEl.pause(); _zhAudioEl = null; }
+      } catch (e) {}
+      try {
+        if (_enAudioEl) { _enAudioEl.onended = null; _enAudioEl.onerror = null; _enAudioEl.pause(); _enAudioEl = null; }
+      } catch (e) {}
+      try {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+      } catch (e) {}
+    }
+
+    function playChineseAudioFallback(text, rate, onEnd) {
+      let finished = false;
+      const done = () => { if (finished) return; finished = true; if (typeof onEnd === 'function') onEnd(); };
+      try {
+        if (_zhAudioEl) { _zhAudioEl.onended = null; _zhAudioEl.onerror = null; _zhAudioEl.pause(); _zhAudioEl = null; }
         const isHttp = window.location && window.location.protocol.startsWith('http');
         const zhLang = (state && state.settings && state.settings.zhAccent === 'tw') ? 'zh-TW' : 'zh-CN';
         const primaryUrl = isHttp
           ? `/api/tts?lang=${zhLang}&text=${encodeURIComponent(text.slice(0, 160))}`
           : `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text.slice(0, 80))}&le=zh`;
-        const audio = new Audio(primaryUrl);
-        audio.playbackRate = Math.max(0.65, Math.min(1.2, rate || 1.0));
-        _zhAudioEl = audio;
-        audio.play().catch(() => {
-          const backup = new Audio(`https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text.slice(0, 80))}&le=zh`);
-          _zhAudioEl = backup;
-          backup.play().catch(() => {
-            if ('speechSynthesis' in window) {
+        const speakBrowserFallback = () => {
+          if ('speechSynthesis' in window) {
+            try {
               window.speechSynthesis.cancel();
               const u = new SpeechSynthesisUtterance(text);
               u.lang = zhLang;
               u.rate = rate || state.speechRate || 0.92;
+              u.onend = done;
+              u.onerror = done;
               window.speechSynthesis.speak(u);
-            }
-          });
-        });
-      } catch (e) {}
+              return;
+            } catch (e) {}
+          }
+          done();
+        };
+        const tryBackup = () => {
+          if (finished) return;
+          const backup = new Audio(`https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text.slice(0, 80))}&le=zh`);
+          backup.playbackRate = Math.max(0.65, Math.min(1.25, rate || 1.0));
+          _zhAudioEl = backup;
+          let backupErr = false;
+          const onBackupFail = () => { if (backupErr) return; backupErr = true; if (_zhAudioEl === backup) _zhAudioEl = null; speakBrowserFallback(); };
+          backup.onended = () => { if (_zhAudioEl === backup) _zhAudioEl = null; done(); };
+          backup.onerror = onBackupFail;
+          backup.play().catch(onBackupFail);
+        };
+        const audio = new Audio(primaryUrl);
+        audio.playbackRate = Math.max(0.65, Math.min(1.25, rate || 1.0));
+        _zhAudioEl = audio;
+        let primaryErr = false;
+        const onPrimaryFail = () => { if (primaryErr) return; primaryErr = true; if (_zhAudioEl === audio) _zhAudioEl = null; tryBackup(); };
+        audio.onended = () => { if (_zhAudioEl === audio) _zhAudioEl = null; done(); };
+        audio.onerror = onPrimaryFail;
+        audio.play().catch(onPrimaryFail);
+      } catch (e) {
+        done();
+      }
     }
 
-    function speakChinese(text, customRate) {
+    function speakChinese(text, customRate, onEnd) {
       const clean = (text || '').trim();
-      if (!clean) return;
+      if (!clean) { if (typeof onEnd === 'function') onEnd(); return; }
       const rate = customRate || (state.speechRate === 0.7 ? 0.75 : 0.96);
       const isHttp = typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol);
       if (isHttp) {
-        playChineseAudioFallback(clean, rate);
+        playChineseAudioFallback(clean, rate, onEnd);
         return;
       }
       if ('speechSynthesis' in window) {
@@ -233,12 +267,13 @@
           u.voice = zhVoice;
           u.lang = zhVoice.lang || 'zh-CN';
           u.rate = rate;
-          u.onerror = () => playChineseAudioFallback(clean, rate);
+          u.onend = () => { if (typeof onEnd === 'function') onEnd(); };
+          u.onerror = () => playChineseAudioFallback(clean, rate, onEnd);
           window.speechSynthesis.speak(u);
           return;
         }
       }
-      playChineseAudioFallback(clean, rate);
+      playChineseAudioFallback(clean, rate, onEnd);
     }
 
     let _enAudioEl = null;
@@ -633,6 +668,7 @@
       if (navName !== 'videos' && window.EngVideo36) window.EngVideo36.leave();
       if (state.mainNav === 'bank') window.EngStartVocabulary?.leave();
       if (state.mainNav === 'dictionary' && navName !== 'dictionary') window.EngStartDictionary?.leave();
+      if (state.mainNav === 'tutor' && navName !== 'tutor' && window.NT_HALA_TUTOR) window.NT_HALA_TUTOR.stop(true);
       stopIpaAudio(); stopIpaPracticeRecording();
       ui.session = null;
       setZenMode(false);
@@ -3250,6 +3286,10 @@
     }
 
     function renderAiTutorPage() {
+      if (window.NT_HALA_TUTOR && typeof window.NT_HALA_TUTOR.render === 'function') {
+        window.NT_HALA_TUTOR.render();
+        return;
+      }
       const el = document.getElementById('page-tutor');
       if (!el) return;
       const isZh = ui.aiLang === 'zh';

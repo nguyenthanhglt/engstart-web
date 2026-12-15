@@ -188,26 +188,73 @@ Keep keywords to 2-4 useful phrases. No markdown fences, ONLY raw JSON.`;
     }
     const isZh = body.lang === 'zh';
     const topicTitle = String(body.topicTitle || 'Trò chuyện tự do').slice(0, 120);
+    const missions = Array.isArray(body.missions) ? body.missions.slice(0, 5).map((m, i) => `${i}: ${String(m).slice(0, 90)}`) : [];
+    const persona = String(body.persona || (isZh ? 'Teacher Xiaomei Rabbit (小美兔老师)' : 'Hala Rabbit Teacher Sarah')).slice(0, 80);
     const historyArr = Array.isArray(body.history) ? body.history.slice(-10) : [];
     const historyText = historyArr
       .map(m => `${m.role === 'user' ? 'Student' : (isZh ? 'Teacher Xiaomei' : 'Teacher Sarah')}: ${String(m.text || '').slice(0, 400)}`)
       .join('\n');
+    const lastUserMsg = [...historyArr].reverse().find(m => m.role === 'user');
+    const lastUserText = lastUserMsg ? String(lastUserMsg.text || '').slice(0, 320) : '';
+    const missionBlock = missions.length
+      ? `\nRoleplay missions to track (return array of 0-based indices newly or already achieved by the student in "completedMissions"):\n${missions.join('\n')}`
+      : '';
 
     const prompt = isZh
-      ? `You are Teacher Xiaomei (小美老师), a warm, witty, genuinely knowledgeable Mandarin Chinese teacher chatting freely with a Vietnamese learner (topic: "${topicTitle}").
-IMPORTANT: Directly answer the student's EXACT message or question first (if they mention Gia Lai or ask a real question in Vietnamese/Chinese, answer about it warmly and specifically!). Never give generic scripted replies.
+      ? `You are ${persona}, a warm, adorable, witty Mandarin Chinese speaking coach (inspired by Hala Rabbit voice companion) chatting in a live voice call with a Vietnamese learner (topic: "${topicTitle}").
+IMPORTANT:
+1. Directly respond to the student's EXACT message warmly and naturally in 1-2 short spoken Simplified Chinese sentences + 1 easy follow-up question to keep the conversation flowing.
+2. If the student speaks Vietnamese asking "how to say X", teach them the exact Chinese phrase warmly and invite them to repeat it!
+3. Evaluate the student's latest message ("${lastUserText.replace(/"/g, '\\"')}") kindly: give a quick correction if there is a mistake, a more native spoken phrasing ("betterWay" + "betterPinyin"), realistic encouraging scores (65-100), and 1 short Vietnamese coaching tip.${missionBlock}
+
 Conversation so far:
 ${historyText}
 
-Return ONLY valid JSON:
-{"zh":"1-3 natural Simplified Chinese sentences answering the student + a friendly follow-up question","pinyin":"Pinyin with tone marks","vi":"natural Vietnamese translation","tip":"short Vietnamese tip or how to say their sentence in Chinese, or empty string","suggestions":[{"zh":"...","pinyin":"..."},{"zh":"...","pinyin":"..."},{"zh":"...","pinyin":"..."}]}`
-      : `You are Teacher Sarah, a warm, witty, genuinely knowledgeable English teacher chatting freely with a Vietnamese learner (topic: "${topicTitle}").
-IMPORTANT: Directly answer the student's EXACT message or question first (if they mention Gia Lai or ask a real question in Vietnamese/English, answer about it warmly and specifically!). Never give generic scripted replies.
+Return ONLY valid raw JSON (no markdown fences):
+{
+  "zh": "1-2 short natural Simplified Chinese sentences + 1 friendly follow-up question",
+  "pinyin": "Tone-marked Pinyin for zh",
+  "vi": "Natural Vietnamese translation of zh",
+  "emotion": "happy|excited|thinking|encouraging|surprised",
+  "correction": "Corrected Chinese version of student's last sentence if they made an error, else empty string",
+  "betterWay": "A more natural native Chinese way to express what student just said (or empty string if already very natural)",
+  "betterPinyin": "Tone-marked Pinyin for betterWay (or empty string)",
+  "tip": "1 short friendly Vietnamese tip explaining grammar/tone/word choice, or warm praise",
+  "scores": {"grammar": 88, "natural": 85, "clarity": 90},
+  "completedMissions": [],
+  "keyPhrase": {"text": "1 useful Chinese phrase from this turn", "pinyin": "tone-marked pinyin", "vi": "Vietnamese meaning"},
+  "suggestions": [
+    {"zh": "easy reply 1", "pinyin": "pinyin 1", "vi": "nghĩa Việt 1"},
+    {"zh": "natural reply 2", "pinyin": "pinyin 2", "vi": "nghĩa Việt 2"},
+    {"zh": "fun follow-up 3", "pinyin": "pinyin 3", "vi": "nghĩa Việt 3"}
+  ]
+}`
+      : `You are ${persona}, a warm, adorable, witty English speaking coach (inspired by Hala Rabbit voice companion) chatting in a live voice call with a Vietnamese learner (topic: "${topicTitle}").
+IMPORTANT:
+1. Directly respond to the student's EXACT message warmly and naturally in 1-2 short spoken English sentences + 1 easy follow-up question to keep the voice call flowing.
+2. If the student speaks Vietnamese asking how to say something, teach them the exact natural English phrase warmly and encourage them to say it out loud!
+3. Evaluate the student's latest message ("${lastUserText.replace(/"/g, '\\"')}") kindly: give a quick grammar fix ("correction") if needed, a more native phrasing ("betterWay" — e.g. upgrading basic phrases), realistic encouraging scores (65-100), and 1 short Vietnamese coaching tip.${missionBlock}
+
 Conversation so far:
 ${historyText}
 
-Return ONLY valid JSON:
-{"en":"1-3 natural English sentences answering the student + a friendly follow-up question","vi":"natural Vietnamese translation","tip":"short Vietnamese tip or how to say their sentence in English, or empty string","suggestions":["reply 1","reply 2","reply 3"]}`;
+Return ONLY valid raw JSON (no markdown fences):
+{
+  "en": "1-2 short natural spoken English sentences + 1 friendly follow-up question",
+  "vi": "Natural Vietnamese translation of en",
+  "emotion": "happy|excited|thinking|encouraging|surprised",
+  "correction": "Corrected English version of student's last sentence if there was a grammar error, else empty string",
+  "betterWay": "A more natural, native-sounding way to say what the student just said (or empty string if already great)",
+  "tip": "1 short friendly Vietnamese coaching note on grammar/natural phrasing, or warm praise",
+  "scores": {"grammar": 88, "natural": 85, "clarity": 90},
+  "completedMissions": [],
+  "keyPhrase": {"text": "1 useful English phrase from this turn", "vi": "Vietnamese meaning"},
+  "suggestions": [
+    {"text": "easy reply 1", "vi": "nghĩa Việt 1"},
+    {"text": "natural reply 2", "vi": "nghĩa Việt 2"},
+    {"text": "curious reply 3", "vi": "nghĩa Việt 3"}
+  ]
+}`;
 
     const { parsed, model } = await callGeminiSmart(prompt, apiKey);
     return res.status(200).json({ ...parsed, _model: model });

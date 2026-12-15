@@ -1,0 +1,853 @@
+/* ==================== HALA RABBIT AI VOICE TUTOR (v55) ==================== */
+.hala-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Top bar */
+.hala-topbar {
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 1.25rem;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.hala-lang-pill {
+  display: inline-flex;
+  background: #f1f5f9;
+  padding: 0.25rem;
+  border-radius: 0.85rem;
+  gap: 0.25rem;
+}
+
+.hala-lang-btn {
+  padding: 0.42rem 0.85rem;
+  border-radius: 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #475569;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.hala-lang-btn.is-active-en {
+  background: #ffffff;
+  color: #4f46e5;
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.14);
+}
+
+.hala-lang-btn.is-active-zh {
+  background: #ffffff;
+  color: #e11d48;
+  box-shadow: 0 2px 6px rgba(225, 29, 72, 0.14);
+}
+
+/* Scenario strip */
+.hala-scenario-strip {
+  display: flex;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+  scrollbar-width: none;
+}
+.hala-scenario-strip::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .hala-scenario-strip {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
+.hala-sc-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.42rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.75rem;
+  font-weight: 700;
+  transition: all 0.18s ease;
+  cursor: pointer;
+}
+
+.hala-sc-chip:hover {
+  border-color: #cbd5e1;
+  transform: translateY(-1px);
+}
+
+.hala-sc-chip.is-active-en {
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+}
+
+.hala-sc-chip.is-active-zh {
+  background: linear-gradient(135deg, #e11d48, #f97316);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.26);
+}
+
+.hala-sc-badge {
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+}
+
+.hala-sc-chip.is-active-en .hala-sc-badge,
+.hala-sc-chip.is-active-zh .hala-sc-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* Main 2-column Studio Grid */
+.hala-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.1rem;
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .hala-grid {
+    grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr);
+  }
+}
+
+/* Left Stage Card (Hala Rabbit Live Companion) */
+.hala-stage-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: linear-gradient(165deg, #f5f3ff 0%, #ffffff 52%, #eef2ff 100%);
+  padding: 1.25rem;
+  box-shadow: 0 10px 30px -12px rgba(79, 70, 229, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+}
+
+.hala-stage-card.is-zh {
+  background: linear-gradient(165deg, #fff1f2 0%, #ffffff 52%, #fff7ed 100%);
+  box-shadow: 0 10px 30px -12px rgba(225, 29, 72, 0.15);
+}
+
+/* Animated Avatar Container */
+.hala-avatar-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 0 0.25rem;
+}
+
+.hala-avatar-orbit {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hala-call-overlay .hala-avatar-orbit {
+  width: 156px;
+  height: 156px;
+}
+
+.hala-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 2.5px solid rgba(99, 102, 241, 0.24);
+  pointer-events: none;
+  transition: border-color 0.25s ease, transform 0.25s ease;
+}
+
+.hala-stage-card.is-zh .hala-ring,
+.hala-call-overlay.is-zh .hala-ring {
+  border-color: rgba(244, 63, 94, 0.24);
+}
+
+.hala-ring-2 {
+  inset: -10px;
+  border-width: 2px;
+  opacity: 0.55;
+}
+
+.hala-state-speaking .hala-ring-1 {
+  animation: halaPulseSpeak 1.35s ease-out infinite;
+  border-color: rgba(79, 70, 229, 0.55);
+}
+.hala-stage-card.is-zh.hala-state-speaking .hala-ring-1,
+.hala-call-overlay.is-zh.hala-state-speaking .hala-ring-1 {
+  border-color: rgba(225, 29, 72, 0.55);
+}
+
+.hala-state-speaking .hala-ring-2 {
+  animation: halaPulseSpeak 1.35s ease-out 0.45s infinite;
+}
+
+.hala-state-listening .hala-ring-1 {
+  animation: halaPulseListen 1.1s ease-out infinite;
+  border-color: rgba(239, 68, 68, 0.65);
+}
+.hala-state-listening .hala-ring-2 {
+  animation: halaPulseListen 1.1s ease-out 0.35s infinite;
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.hala-state-thinking .hala-ring-1 {
+  border-style: dashed;
+  border-color: rgba(245, 158, 11, 0.7);
+  animation: halaSpinSlow 4s linear infinite;
+}
+
+/* Rabbit SVG */
+.hala-rabbit-svg {
+  width: 132px;
+  height: 132px;
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 8px 16px rgba(79, 70, 229, 0.16));
+  animation: halaFloat 3.4s ease-in-out infinite;
+  transform-origin: center bottom;
+  transition: transform 0.25s ease;
+}
+
+.hala-call-overlay .hala-rabbit-svg {
+  width: 142px;
+  height: 142px;
+}
+
+.hala-state-listening .hala-rabbit-svg {
+  animation: halaListenTilt 1.6s ease-in-out infinite;
+}
+
+.hala-state-thinking .hala-rabbit-svg {
+  animation: halaThinkTilt 2.2s ease-in-out infinite;
+}
+
+.hala-state-speaking .hala-rabbit-svg {
+  animation: halaSpeakBounce 0.72s ease-in-out infinite;
+}
+
+.hala-ear-l {
+  transform-origin: 48px 54px;
+  transition: transform 0.25s ease;
+}
+.hala-ear-r {
+  transform-origin: 92px 54px;
+  transition: transform 0.25s ease;
+}
+
+.hala-state-listening .hala-ear-l {
+  animation: halaEarPerkL 1.1s ease-in-out infinite;
+}
+.hala-state-listening .hala-ear-r {
+  animation: halaEarPerkR 1.1s ease-in-out infinite;
+}
+.hala-state-speaking .hala-ear-l {
+  animation: halaEarWiggleL 0.65s ease-in-out infinite;
+}
+.hala-state-speaking .hala-ear-r {
+  animation: halaEarWiggleR 0.65s ease-in-out infinite;
+}
+
+.hala-eye-group {
+  transform-origin: 70px 78px;
+  animation: halaBlink 4.2s ease-in-out infinite;
+}
+
+.hala-mouth-speaking {
+  display: none;
+  transform-origin: 70px 97px;
+}
+.hala-state-speaking .hala-mouth-idle {
+  display: none;
+}
+.hala-state-speaking .hala-mouth-speaking {
+  display: block;
+  animation: halaLipSync 0.28s ease-in-out infinite alternate;
+}
+
+/* Status Pill + EQ Visualizer */
+.hala-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  color: #334155;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.hala-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #10b981;
+}
+
+.hala-state-listening .hala-status-dot {
+  background: #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.22);
+}
+
+.hala-state-thinking .hala-status-dot {
+  background: #f59e0b;
+}
+
+.hala-state-speaking .hala-status-dot {
+  background: #6366f1;
+}
+
+.hala-eq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  margin-top: 0.4rem;
+}
+
+.hala-eq-bar {
+  width: 4px;
+  height: 6px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: height 0.12s ease, background-color 0.2s ease;
+}
+
+.hala-state-speaking .hala-eq-bar {
+  background: linear-gradient(180deg, #6366f1, #8b5cf6);
+  animation: halaEqDance 0.6s ease-in-out infinite alternate;
+}
+.hala-stage-card.is-zh.hala-state-speaking .hala-eq-bar,
+.hala-call-overlay.is-zh.hala-state-speaking .hala-eq-bar {
+  background: linear-gradient(180deg, #f43f5e, #fb923c);
+}
+
+.hala-state-listening .hala-eq-bar {
+  background: linear-gradient(180deg, #ef4444, #f43f5e);
+  animation: halaEqListen 0.45s ease-in-out infinite alternate;
+}
+
+.hala-eq-bar:nth-child(2) { animation-delay: 0.08s; }
+.hala-eq-bar:nth-child(3) { animation-delay: 0.16s; }
+.hala-eq-bar:nth-child(4) { animation-delay: 0.24s; }
+.hala-eq-bar:nth-child(5) { animation-delay: 0.12s; }
+.hala-eq-bar:nth-child(6) { animation-delay: 0.20s; }
+.hala-eq-bar:nth-child(7) { animation-delay: 0.05s; }
+
+/* Live Voice Control Deck */
+.hala-mic-hero {
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  box-shadow: 0 8px 22px rgba(79, 70, 229, 0.36);
+  transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+  cursor: pointer;
+}
+
+.hala-stage-card.is-zh .hala-mic-hero,
+.hala-call-overlay.is-zh .hala-mic-hero {
+  background: linear-gradient(135deg, #e11d48, #f97316);
+  box-shadow: 0 8px 22px rgba(225, 29, 72, 0.34);
+}
+
+.hala-mic-hero:hover {
+  transform: scale(1.05);
+}
+
+.hala-mic-hero:active {
+  transform: scale(0.96);
+}
+
+.hala-mic-hero.is-recording {
+  background: linear-gradient(135deg, #ef4444, #dc2626) !important;
+  box-shadow: 0 0 0 8px rgba(239, 68, 68, 0.22), 0 10px 24px rgba(220, 38, 38, 0.4) !important;
+  animation: halaMicPulse 1.1s ease-in-out infinite;
+}
+
+.hala-live-transcript {
+  min-height: 2.1rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px dashed rgba(99, 102, 241, 0.35);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #334155;
+  text-align: center;
+}
+
+/* Mission Checklist */
+.hala-missions {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 1.1rem;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.hala-mission-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.65rem;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.hala-mission-item.is-done {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.hala-mission-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 2px solid #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.hala-mission-item.is-done .hala-mission-dot {
+  background: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+}
+
+/* Right Conversation & Coaching Panel */
+.hala-chat-card {
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 1.5rem;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  height: 670px;
+  max-height: 80vh;
+  overflow: hidden;
+}
+
+/* Hala Instant Feedback Card under user bubble */
+.hala-coach-card {
+  max-width: 92%;
+  border-radius: 1rem;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.77rem;
+  color: #78350f;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.hala-coach-card.is-great {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.hala-score-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.hala-score-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #1e293b;
+}
+
+.hala-blur-text {
+  filter: blur(5px);
+  user-select: none;
+  cursor: pointer;
+  transition: filter 0.2s ease;
+}
+
+.hala-blur-text.is-revealed,
+.hala-blur-text:hover {
+  filter: none;
+}
+
+/* Fullscreen Focus Call Overlay (Authentic Hala Rabbit App Feeling — mounted on document.body) */
+.hala-call-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 9999;
+  background: radial-gradient(circle at top, #eef2ff 0%, #f8fafc 48%, #ede9fe 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1rem 1.15rem;
+  overflow: hidden;
+  gap: 0.6rem;
+}
+
+.hala-call-overlay.is-zh {
+  background: radial-gradient(circle at top, #ffe4e6 0%, #fffaf5 48%, #ffedd5 100%);
+}
+
+.hala-call-body {
+  width: 100%;
+  max-width: 680px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.35rem 0.25rem;
+}
+
+.hala-call-subtitle-box {
+  width: 100%;
+  max-width: 620px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 1.25rem;
+  padding: 0.85rem 1.1rem;
+  box-shadow: 0 10px 26px -12px rgba(15, 23, 42, 0.12);
+  text-align: center;
+}
+
+.hala-overlay-btn {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #e2e8f0;
+  color: #334155;
+}
+.hala-overlay-btn:hover {
+  background: #ffffff;
+}
+
+.hala-overlay-sug {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+}
+.hala-overlay-sug:hover {
+  background: #ffffff;
+  border-color: #94a3b8;
+}
+
+/* Summary Report Modal */
+.hala-report-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.hala-report-modal {
+  width: 100%;
+  max-width: 540px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 1.6rem;
+  border: 1px solid #e2e8f0;
+  padding: 1.4rem;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+}
+
+/* Animations */
+@keyframes halaFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes halaSpeakBounce {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-4px) scale(1.025); }
+}
+
+@keyframes halaListenTilt {
+  0%, 100% { transform: rotate(-2.5deg) scale(1.03); }
+  50% { transform: rotate(2.5deg) scale(1.05); }
+}
+
+@keyframes halaThinkTilt {
+  0%, 100% { transform: rotate(-5deg) translateY(0); }
+  50% { transform: rotate(-2deg) translateY(-3px); }
+}
+
+@keyframes halaEarPerkL {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-7deg); }
+}
+
+@keyframes halaEarPerkR {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(7deg); }
+}
+
+@keyframes halaEarWiggleL {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(6deg); }
+}
+
+@keyframes halaEarWiggleR {
+  0%, 100% { transform: rotate(2deg); }
+  50% { transform: rotate(-6deg); }
+}
+
+@keyframes halaBlink {
+  0%, 44%, 48%, 100% { transform: scaleY(1); }
+  46% { transform: scaleY(0.08); }
+}
+
+@keyframes halaLipSync {
+  0% { transform: scaleY(0.45) scaleX(0.95); }
+  100% { transform: scaleY(1.18) scaleX(1.06); }
+}
+
+@keyframes halaPulseSpeak {
+  0% { transform: scale(0.95); opacity: 0.75; }
+  100% { transform: scale(1.24); opacity: 0; }
+}
+
+@keyframes halaPulseListen {
+  0% { transform: scale(0.96); opacity: 0.85; }
+  100% { transform: scale(1.28); opacity: 0; }
+}
+
+@keyframes halaSpinSlow {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes halaEqDance {
+  0% { height: 6px; }
+  100% { height: 22px; }
+}
+
+@keyframes halaEqListen {
+  0% { height: 8px; }
+  100% { height: 24px; }
+}
+
+@keyframes halaMicPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+/* ==================== DARK MODE SUPPORT ==================== */
+html.nt-dark .hala-topbar,
+html.nt-dark .hala-chat-card,
+html.nt-dark .hala-report-modal {
+  background: #182132 !important;
+  border-color: #2b384e !important;
+  color: #e2e8f0 !important;
+}
+
+html.nt-dark .hala-lang-pill {
+  background: #0f172a !important;
+}
+
+html.nt-dark .hala-lang-btn {
+  color: #94a3b8;
+}
+
+html.nt-dark .hala-lang-btn.is-active-en {
+  background: #273549 !important;
+  color: #a5b4fc !important;
+}
+
+html.nt-dark .hala-lang-btn.is-active-zh {
+  background: #381e2c !important;
+  color: #fda4af !important;
+}
+
+html.nt-dark .hala-sc-chip {
+  background: #182132;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+html.nt-dark .hala-sc-chip.is-active-en,
+html.nt-dark .hala-sc-chip.is-active-zh {
+  color: #ffffff;
+}
+
+html.nt-dark .hala-stage-card {
+  background: linear-gradient(165deg, #1d1b38 0%, #151e2e 55%, #162136 100%) !important;
+  border-color: #313f59 !important;
+}
+
+html.nt-dark .hala-stage-card.is-zh {
+  background: linear-gradient(165deg, #2d1722 0%, #161d2c 55%, #261b18 100%) !important;
+  border-color: #4b2a37 !important;
+}
+
+html.nt-dark .hala-status-pill,
+html.nt-dark .hala-live-transcript,
+html.nt-dark .hala-missions {
+  background: rgba(15, 23, 42, 0.78) !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+html.nt-dark .hala-mission-item {
+  color: #cbd5e1;
+}
+
+html.nt-dark .hala-mission-item.is-done {
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #6ee7b7 !important;
+}
+
+html.nt-dark .hala-coach-card {
+  background: rgba(120, 53, 15, 0.28) !important;
+  border-color: rgba(245, 158, 11, 0.4) !important;
+  color: #fde68a !important;
+}
+
+html.nt-dark .hala-coach-card.is-great {
+  background: rgba(6, 78, 59, 0.34) !important;
+  border-color: rgba(52, 211, 153, 0.4) !important;
+  color: #a7f3d0 !important;
+}
+
+html.nt-dark .hala-score-pill {
+  background: rgba(15, 23, 42, 0.85) !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+  color: #f1f5f9 !important;
+}
+
+html.nt-dark .hala-call-overlay {
+  background: radial-gradient(circle at top, #1e1b4b 0%, #0f172a 52%, #17153b 100%) !important;
+}
+
+html.nt-dark .hala-call-overlay.is-zh {
+  background: radial-gradient(circle at top, #3b1323 0%, #0f172a 52%, #2c1814 100%) !important;
+}
+
+html.nt-dark .hala-call-subtitle-box {
+  background: rgba(24, 33, 50, 0.94) !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+html.nt-dark .hala-chat-header,
+html.nt-dark .hala-chat-footer {
+  background: #131c2c !important;
+  border-color: #2b384e !important;
+}
+
+html.nt-dark .hala-ai-bubble {
+  background: #1f2b40 !important;
+  color: #f1f5f9 !important;
+}
+
+html.nt-dark .hala-sug-chip-wrap {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+}
+
+html.nt-dark .hala-sug-chip-wrap button {
+  color: #e2e8f0 !important;
+}
+
+html.nt-dark .hala-sug-chip-wrap button:hover {
+  background: #2b3a52 !important;
+}
+
+html.nt-dark .hala-overlay-btn {
+  background: rgba(30, 41, 59, 0.92) !important;
+  border-color: #475569 !important;
+  color: #f1f5f9 !important;
+}
+
+html.nt-dark .hala-overlay-sug {
+  background: rgba(30, 41, 59, 0.94) !important;
+  border-color: #475569 !important;
+  color: #f8fafc !important;
+}
+
+html.nt-dark .hala-overlay-sug:hover {
+  background: #334155 !important;
+}
+
+html.nt-dark .hala-call-overlay .text-slate-800,
+html.nt-dark .hala-call-overlay .text-slate-900,
+html.nt-dark .hala-chat-footer .text-slate-500 {
+  color: #e2e8f0 !important;
+}
+
+html.nt-dark .hala-call-overlay .text-slate-500 {
+  color: #cbd5e1 !important;
+}
+
+html.nt-dark .hala-chat-footer #ai-chat-input {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+html.nt-dark .hala-chat-footer #ai-chat-input::placeholder {
+  color: #94a3b8 !important;
+}
+

@@ -122,8 +122,12 @@
     const inviteUrl = `${window.location.origin}/?invite=@${s.handle}&m=${s.inviteCode}`;
     const isSignedIn = Boolean(typeof currentAuthUser !== 'undefined' && currentAuthUser);
     const syncText = (typeof cloudSyncStatus !== 'undefined' && cloudSyncStatus === 'synced')
-      ? 'Đã đồng bộ lên đám mây'
-      : (typeof cloudSyncStatus !== 'undefined' && cloudSyncStatus === 'saving' ? 'Đang lưu lên mây...' : 'Sẵn sàng đồng bộ');
+      ? '✓ Đã đồng bộ đám mây'
+      : (typeof cloudSyncStatus !== 'undefined' && cloudSyncStatus === 'saving'
+          ? '↻ Đang đồng bộ lên mây...'
+          : (typeof cloudSyncStatus !== 'undefined' && cloudSyncStatus === 'error'
+              ? '✕ Lỗi đồng bộ (kiểm tra mạng/Supabase)'
+              : '✓ Sẵn sàng đồng bộ'));
 
     let avatarHtml = '';
     if (customAvatar) {
@@ -405,7 +409,7 @@
                 <div class="ps45-row">
                   <div>
                     <div class="text-xs font-extrabold text-slate-800">Đồng bộ đám mây</div>
-                    <div class="text-[11px] text-emerald-700 font-semibold">✓ ${syncText}</div>
+                    <div id="ps45-sync-status" class="text-[11px] text-emerald-700 font-semibold">${syncText}</div>
                   </div>
                   <button type="button" data-ps="cloud-sync" class="ps45-btn">↻ Đồng bộ ngay</button>
                 </div>
