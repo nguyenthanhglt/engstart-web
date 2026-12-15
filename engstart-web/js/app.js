@@ -83,6 +83,7 @@
     function scheduleCloudSave() {
       if (!sbClient || !currentAuthUser) return;
       cloudSyncStatus = 'saving';
+      renderAuthPanel();
       if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
       cloudSaveTimer = setTimeout(async () => {
         await pushProgressToCloud(true);
@@ -6812,6 +6813,22 @@
     }
 
     function renderAuthPanel() {
+      const psSyncEl = document.getElementById('ps45-sync-status');
+      if (psSyncEl) {
+        if (cloudSyncStatus === 'synced') {
+          psSyncEl.textContent = '✓ Đã đồng bộ đám mây';
+          psSyncEl.className = 'text-[11px] text-emerald-700 font-semibold';
+        } else if (cloudSyncStatus === 'saving') {
+          psSyncEl.textContent = '↻ Đang đồng bộ lên mây...';
+          psSyncEl.className = 'text-[11px] text-amber-700 font-semibold';
+        } else if (cloudSyncStatus === 'error') {
+          psSyncEl.textContent = '✕ Lỗi đồng bộ (kiểm tra mạng/Supabase)';
+          psSyncEl.className = 'text-[11px] text-rose-600 font-semibold';
+        } else {
+          psSyncEl.textContent = '✓ Sẵn sàng đồng bộ';
+          psSyncEl.className = 'text-[11px] text-emerald-700 font-semibold';
+        }
+      }
       const box = document.getElementById('auth-panel-box');
       if (!box) return;
       const configured = Boolean(sbClient);
@@ -7139,6 +7156,100 @@
 
     let lastCloudPullAt = 0;
 
+    function mergeProgressStates(localSt, cloudSt) {
+      const l = localSt || {};
+      const c = cloudSt || {};
+      const lTime = Number(l.updatedAt || 0);
+      const cTime = Number(c.updatedAt || 0);
+      const newer = cTime >= lTime ? c : l;
+      const older = cTime >= lTime ? l : c;
+
+      const unionArr = (a, b) => Array.from(new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]));
+      const mergeLessonMap = (a, b) => {
+        const out = { ...(a && typeof a === 'object' ? a : {}) };
+        if (b && typeof b === 'object') {
+          for (const k of Object.keys(b)) {
+            out[k] = { ...(out[k] && typeof out[k] === 'object' ? out[k] : {}), ...(b[k] && typeof b[k] === 'object' ? b[k] : {}) };
+          }
+        }
+        return out;
+      };
+      const mergeSrs = (a, b) => {
+        const out = { ...(a && typeof a === 'object' ? a : {}) };
+        if (b && typeof b === 'object') {
+          for (const k of Object.keys(b)) {
+            const cur = out[k];
+            const inc = b[k];
+            if (!cur || Number(inc?.box || 0) > Number(cur?.box || 0) || Number(inc?.nextReview || 0) > Number(cur?.nextReview || 0)) {
+              out[k] = inc;
+            }
+          }
+        }
+        return out;
+      };
+
+      const merged = {
+        ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
+        ...older,
+        ...newer,
+        xp: Math.max(Number(l.xp || 0), Number(c.xp || 0)),
+        streak: Math.max(Number(l.streak || 0), Number(c.streak || 0)),
+        todayDate: TODAY_STR(),
+        todayXp: Math.max(
+          l.todayDate === TODAY_STR() ? Number(l.todayXp || 0) : 0,
+          c.todayDate === TODAY_STR() ? Number(c.todayXp || 0) : 0
+        ),
+        completedDialogues: unionArr(older.completedDialogues, newer.completedDialogues),
+        completedGrammar: unionArr(older.completedGrammar, newer.completedGrammar),
+        bankLearnedIds: unionArr(older.bankLearnedIds, newer.bankLearnedIds),
+        zhLearnedIds: unionArr(older.zhLearnedIds, newer.zhLearnedIds),
+        zhBankLearnedIds: unionArr(older.zhBankLearnedIds, newer.zhBankLearnedIds),
+        masteredIpa: unionArr(older.masteredIpa, newer.masteredIpa),
+        lessonProgress: mergeLessonMap(older.lessonProgress, newer.lessonProgress),
+        zhLessonProgress: mergeLessonMap(older.zhLessonProgress, newer.zhLessonProgress),
+        srsData: mergeSrs(older.srsData, newer.srsData),
+        updatedAt: Math.max(lTime, cTime, Date.now())
+      };
+
+      if ((older.engage && typeof older.engage === 'object') || (newer.engage && typeof newer.engage === 'object')) {
+        const oEg = older.engage && typeof older.engage === 'object' ? older.engage : {};
+        const nEg = newer.engage && typeof newer.engage === 'object' ? newer.engage : {};
+        const actDays = { ...(oEg.activityDays || {}) };
+        for (const d of Object.keys(nEg.activityDays || {})) {
+          actDays[d] = Math.max(Number(actDays[d] || 0), Number(nEg.activityDays[d] || 0));
+        }
+        const today = TODAY_STR();
+        const oDaily = oEg.daily && oEg.daily.date === today ? oEg.daily : null;
+        const nDaily = nEg.daily && nEg.daily.date === today ? nEg.daily : null;
+        const mergedDaily = {
+          date: today,
+          xp: Math.max(Number(oDaily?.xp || 0), Number(nDaily?.xp || 0), merged.todayXp || 0),
+          actions: Math.max(Number(oDaily?.actions || 0), Number(nDaily?.actions || 0)),
+          games: Math.max(Number(oDaily?.games || 0), Number(nDaily?.games || 0)),
+          langs: unionArr(oDaily?.langs, nDaily?.langs),
+          chestClaimed: Boolean(oDaily?.chestClaimed || nDaily?.chestClaimed)
+        };
+        merged.engage = {
+          ...oEg,
+          ...nEg,
+          ownedMascots: unionArr(oEg.ownedMascots, nEg.ownedMascots),
+          ownedThemes: unionArr(['classic'], unionArr(oEg.ownedThemes, nEg.ownedThemes)),
+          ownedFrames: unionArr(['none'], unionArr(oEg.ownedFrames, nEg.ownedFrames)),
+          badges: { ...(oEg.badges || {}), ...(nEg.badges || {}) },
+          activityDays: actDays,
+          streakShields: Math.max(Number(oEg.streakShields || 0), Number(nEg.streakShields || 0)),
+          chestsOpened: Math.max(Number(oEg.chestsOpened || 0), Number(nEg.chestsOpened || 0)),
+          quickRuns: Math.max(Number(oEg.quickRuns || 0), Number(nEg.quickRuns || 0)),
+          maxCombo: Math.max(Number(oEg.maxCombo || 0), Number(nEg.maxCombo || 0)),
+          toneBest: Math.max(Number(oEg.toneBest || 0), Number(nEg.toneBest || 0)),
+          bugFixBest: Math.max(Number(oEg.bugFixBest || 0), Number(nEg.bugFixBest || 0)),
+          spentXp: Math.max(Number(oEg.spentXp || 0), Number(nEg.spentXp || 0)),
+          daily: mergedDaily
+        };
+      }
+      return merged;
+    }
+
     async function pullProgressFromCloud(silent = true) {
       if (!sbClient || !currentAuthUser) return;
       try {
@@ -7150,33 +7261,38 @@
         if (error) throw error;
         lastCloudPullAt = Date.now();
         if (data && data.payload) {
-          const cloudUpdated = Number(data.payload.updatedAt || 0);
-          const localUpdated = Number(state.updatedAt || 0);
-          const cloudHasData = (Number(data.payload.xp || 0) > 0) || Boolean(data.payload.engage);
-          const shouldPull = cloudUpdated > localUpdated || (localUpdated === 0 && cloudHasData) || (state.xp === 0 && cloudHasData && cloudUpdated >= localUpdated);
-          if (shouldPull) {
-            state = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...data.payload };
-            if (cloudUpdated > 0) state.updatedAt = cloudUpdated;
-            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
-            cloudSyncStatus = 'synced';
-            updateHeader();
-            if (!ui.session) {
-              showMainPage(state.mainNav || 'home');
-            }
-            if (!silent) showToast('Đã tải tiến độ mới nhất từ đám mây!');
-          } else if (localUpdated > cloudUpdated) {
-            await pushProgressToCloud(silent);
+          const cloudPayload = data.payload;
+          const localSnap = JSON.stringify(state);
+          const merged = mergeProgressStates(state, cloudPayload);
+          const mergedSnap = JSON.stringify(merged);
+          const cloudChanged =
+            (merged.engage?.ownedMascots?.length || 0) !== (cloudPayload.engage?.ownedMascots?.length || 0) ||
+            (merged.engage?.ownedThemes?.length || 0) !== (cloudPayload.engage?.ownedThemes?.length || 0) ||
+            (merged.engage?.ownedFrames?.length || 0) !== (cloudPayload.engage?.ownedFrames?.length || 0) ||
+            Number(merged.xp || 0) > Number(cloudPayload.xp || 0) ||
+            Number(state.updatedAt || 0) > Number(cloudPayload.updatedAt || 0);
+
+          state = merged;
+          try { localStorage.setItem(STORAGE_KEY, mergedSnap); } catch (e) { /* ignore */ }
+          window.EngStartEngagement?.applyPaperTheme?.();
+          updateHeader();
+          if (localSnap !== mergedSnap && !ui.session) {
+            showMainPage(state.mainNav || 'home');
+          }
+          if (cloudChanged) {
+            await pushProgressToCloud(true);
           } else {
             cloudSyncStatus = 'synced';
-            if (!silent) showToast('Dữ liệu đã đồng bộ mới nhất giữa các thiết bị!');
           }
+          if (!silent) showToast('Đã đồng bộ & gộp dữ liệu mới nhất giữa các thiết bị!');
         } else {
           await pushProgressToCloud(silent);
         }
         renderAuthPanel();
       } catch (e) {
         cloudSyncStatus = 'error';
-        if (!silent) showToast('Không thể đồng bộ với đám mây. Vui lòng thử lại.');
+        renderAuthPanel();
+        if (!silent) showToast('Không thể đồng bộ với đám mây. Vui lòng kiểm tra mạng.');
       }
     }
 
@@ -7188,8 +7304,6 @@
       if (cloudSaveTimer) {
         clearTimeout(cloudSaveTimer);
         cloudSaveTimer = null;
-        await pushProgressToCloud(silent);
-        return;
       }
       await pullProgressFromCloud(silent);
     }

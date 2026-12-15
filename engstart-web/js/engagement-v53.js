@@ -10,18 +10,37 @@
   const MASCOTS = ['🦉', '🦊', '🐼', '🐻', '🐱', '🦁'];
   const RARE_MASCOTS = [
     { id: 'penguin', emoji: '🐧', name: 'Chim cánh cụt', cost: 60 },
+    { id: 'koala', emoji: '🐨', name: 'Gấu Koala', cost: 70 },
     { id: 'butterfly', emoji: '🦋', name: 'Bướm xanh', cost: 80 },
+    { id: 'shiba', emoji: '🐕', name: 'Chó Shiba', cost: 90 },
     { id: 'raccoon', emoji: '🦝', name: 'Gấu trúc đỏ', cost: 100 },
+    { id: 'dolphin', emoji: '🐬', name: 'Cá heo thông minh', cost: 110 },
     { id: 'dino', emoji: '🦖', name: 'Khủng long nhỏ', cost: 120 },
+    { id: 'eagle', emoji: '🦅', name: 'Đại bàng vàng', cost: 140 },
     { id: 'unicorn', emoji: '🦄', name: 'Kỳ lân phép', cost: 150 },
-    { id: 'dragon', emoji: '🐉', name: 'Rồng phương Đông', cost: 200 }
+    { id: 'dragon', emoji: '🐉', name: 'Rồng phương Đông', cost: 200 },
+    { id: 'phoenix', emoji: '🐦‍🔥', name: 'Phượng hoàng lửa', cost: 240 },
+    { id: 'astronaut', emoji: '🧑‍🚀', name: 'Phi hành gia', cost: 300 }
   ];
   const PAPER_THEMES = [
     { id: 'classic', name: 'Giấy kem cổ điển', swatch: '#F6F2E9', cost: 0 },
+    { id: 'caro', name: 'Giấy Caro cổ điển', swatch: '#FAF7F0', isCaro: true, line: 'rgba(148,163,184,0.28)', cost: 90 },
+    { id: 'caro_mint', name: 'Caro Bạc hà', swatch: '#EAF6EE', isCaro: true, line: 'rgba(52,168,83,0.20)', cost: 110 },
+    { id: 'caro_sky', name: 'Caro Xanh trời', swatch: '#EDF5FD', isCaro: true, line: 'rgba(59,130,246,0.20)', cost: 110 },
     { id: 'matcha', name: 'Trà xanh Matcha', swatch: '#DCEFE0', cost: 80 },
     { id: 'sakura', name: 'Hoa anh đào', swatch: '#FADCE5', cost: 100 },
     { id: 'ocean', name: 'Biển dịu mát', swatch: '#D6EBFA', cost: 100 },
+    { id: 'lavender', name: 'Oải hương dịu', swatch: '#EFE9FA', cost: 110 },
+    { id: 'honey', name: 'Mật ong ấm', swatch: '#FCF0D2', cost: 110 },
     { id: 'sunset', name: 'Hoàng hôn ấm', swatch: '#F9E1CA', cost: 120 }
+  ];
+  const AVATAR_FRAMES = [
+    { id: 'none', name: 'Mặc định', preview: 'border-slate-200 bg-white', cost: 0 },
+    { id: 'emerald', name: 'Ngọc Lục Bảo', preview: 'border-emerald-400 bg-emerald-50', cost: 60 },
+    { id: 'gold', name: 'Hoàng Kim', preview: 'border-amber-400 bg-amber-50', cost: 120 },
+    { id: 'sakura', name: 'Hoa Anh Đào', preview: 'border-pink-400 bg-pink-50', cost: 120 },
+    { id: 'aurora', name: 'Cực Quang', preview: 'border-indigo-400 bg-cyan-50', cost: 180 },
+    { id: 'royal', name: 'Vương Giả', preview: 'border-purple-500 bg-amber-50', cost: 250 }
   ];
   const RANKS = [
     { min: 0, icon: '🌱', title: 'Người mới khởi động' },
@@ -124,6 +143,8 @@
     if (!Array.isArray(eg.ownedMascots)) eg.ownedMascots = [];
     if (!Array.isArray(eg.ownedThemes)) eg.ownedThemes = ['classic'];
     if (!eg.paperTheme) eg.paperTheme = 'classic';
+    if (!Array.isArray(eg.ownedFrames)) eg.ownedFrames = ['none'];
+    if (!eg.avatarFrame) eg.avatarFrame = 'none';
     if (!Number.isFinite(eg.spentXp)) eg.spentXp = 0;
     if (!Number.isFinite(eg.streakShields)) eg.streakShields = 0;
     const today = todayKey();
@@ -484,19 +505,42 @@
           </div>
         </section>
 
-        <!-- 3. Notebook Paper Themes -->
+        <!-- 3. Notebook Paper Themes (including Caro!) -->
         <section class="space-y-2">
-          <div class="font-extrabold text-sm text-slate-900">🎨 Chủ đề màu giấy sổ tay (Chế độ Sáng)</div>
+          <div class="font-extrabold text-sm text-slate-900">🎨 Kiểu giấy &amp; màu giấy sổ tay (Chế độ Sáng)</div>
           <div class="eg54-shop-grid">
             ${PAPER_THEMES.map(t => {
               const owned = t.cost === 0 || eg.ownedThemes.includes(t.id);
               const equipped = eg.paperTheme === t.id;
+              const swatchStyle = t.isCaro
+                ? `background-color:${t.swatch};background-image:linear-gradient(to right,${t.line} 1px,transparent 1px),linear-gradient(to bottom,${t.line} 1px,transparent 1px);background-size:10px 10px;`
+                : `background:${t.swatch};`;
               return `
                 <div class="eg54-item ${owned ? 'is-owned' : ''} ${equipped ? 'is-equipped' : ''}">
-                  <div class="eg54-swatch" style="background:${t.swatch};"></div>
+                  <div class="eg54-swatch" style="${swatchStyle}"></div>
                   <div class="text-xs font-extrabold text-slate-900">${esc(t.name)}</div>
                   <button type="button" data-eg54="${owned ? 'equip-theme' : 'buy-theme'}" data-id="${t.id}" class="eg54-buy-btn ${equipped ? 'is-active' : owned ? 'is-equip' : ''}" ${!owned && wallet < t.cost ? 'disabled' : ''}>
                     ${equipped ? '✓ Đang dùng' : owned ? 'Áp dụng' : `Mở khóa · ${t.cost} XP`}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+
+        <!-- 4. Avatar Frames -->
+        <section class="space-y-2">
+          <div class="font-extrabold text-sm text-slate-900">🎀 Khung viền Linh vật (Trang chủ)</div>
+          <div class="eg54-shop-grid">
+            ${AVATAR_FRAMES.map(f => {
+              const owned = f.cost === 0 || eg.ownedFrames.includes(f.id);
+              const equipped = (eg.avatarFrame || 'none') === f.id;
+              return `
+                <div class="eg54-item ${owned ? 'is-owned' : ''} ${equipped ? 'is-equipped' : ''}">
+                  <div class="w-11 h-11 rounded-2xl border-[3px] ${f.preview} flex items-center justify-center text-xl shadow-xs">${esc(activeMascot)}</div>
+                  <div class="text-xs font-extrabold text-slate-900">${esc(f.name)}</div>
+                  <button type="button" data-eg54="${owned ? 'equip-frame' : 'buy-frame'}" data-id="${f.id}" class="eg54-buy-btn ${equipped ? 'is-active' : owned ? 'is-equip' : ''}" ${!owned && wallet < f.cost ? 'disabled' : ''}>
+                    ${equipped ? '✓ Đang dùng' : owned ? 'Áp dụng' : `Mở khóa · ${f.cost} XP`}
                   </button>
                 </div>
               `;
@@ -539,7 +583,7 @@
       <!-- 1. Mascot Companion + One-Tap 2-Minute Quick Learn Hero -->
       <section class="eg53-hero">
         <div class="eg53-mascot-row">
-          <div class="eg53-mascot-avatar" aria-hidden="true">
+          <div class="eg53-mascot-avatar eg57-frame-${esc(eg.avatarFrame || 'none')}" aria-hidden="true">
             <span>${esc(mascot)}</span>
             ${bilingual ? '<span class="eg53-mascot-crown">👑</span>' : ''}
           </div>
@@ -978,6 +1022,29 @@
         playCorrectSfx(1);
         if (typeof saveState === 'function') saveState();
         renderShopModal();
+        return;
+      }
+      if (act54 === 'buy-frame') {
+        const item = AVATAR_FRAMES.find(f => f.id === sBtn.dataset.id);
+        if (!item || eg.ownedFrames.includes(item.id) || getWalletXp() < item.cost) return;
+        eg.spentXp += item.cost;
+        eg.ownedFrames.push(item.id);
+        eg.avatarFrame = item.id;
+        playChestSfx();
+        if (typeof saveState === 'function') saveState();
+        if (typeof showToast === 'function') showToast(`🎀 Đã mở khóa & đeo khung ${item.name}!`);
+        renderShopModal();
+        if (state.mainNav === 'home') renderHomeEnhanced();
+        return;
+      }
+      if (act54 === 'equip-frame') {
+        const item = AVATAR_FRAMES.find(f => f.id === sBtn.dataset.id);
+        if (!item || (item.cost > 0 && !eg.ownedFrames.includes(item.id))) return;
+        eg.avatarFrame = item.id;
+        playCorrectSfx(1);
+        if (typeof saveState === 'function') saveState();
+        renderShopModal();
+        if (state.mainNav === 'home') renderHomeEnhanced();
         return;
       }
     }

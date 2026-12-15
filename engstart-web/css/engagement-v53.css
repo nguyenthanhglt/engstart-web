@@ -780,3 +780,49 @@ html.nt-dark .eg54-buy-btn:disabled {
 
 html.nt-dark .eg54-wallet-bar .text-amber-800 { color: #FCD34D !important; }
 html.nt-dark .eg54-wallet-bar .text-amber-950 { color: #FEF3C7 !important; }
+
+/* ==================== v57 CARO PAPER, PASTEL THEMES & AVATAR FRAMES ==================== */
+html:not(.nt-dark)[data-paper-theme="caro"] body {
+  background-color: #FAF7F0 !important;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.22) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+}
+html:not(.nt-dark)[data-paper-theme="caro"] .aio-sidebar,
+html:not(.nt-dark)[data-paper-theme="caro"] #main-header { background-color: #FFFDF8 !important; border-color: #E5DEC9 !important; }
+
+html:not(.nt-dark)[data-paper-theme="caro_mint"] body {
+  background-color: #EEF7F1 !important;
+  background-image:
+    linear-gradient(to right, rgba(34, 197, 94, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(34, 197, 94, 0.14) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+}
+html:not(.nt-dark)[data-paper-theme="caro_mint"] .aio-sidebar,
+html:not(.nt-dark)[data-paper-theme="caro_mint"] #main-header { background-color: #F6FCF8 !important; border-color: #CDE6D5 !important; }
+
+html:not(.nt-dark)[data-paper-theme="caro_sky"] body {
+  background-color: #EFF6FD !important;
+  background-image:
+    linear-gradient(to right, rgba(59, 130, 246, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(59, 130, 246, 0.14) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+}
+html:not(.nt-dark)[data-paper-theme="caro_sky"] .aio-sidebar,
+html:not(.nt-dark)[data-paper-theme="caro_sky"] #main-header { background-color: #F8FBFF !important; border-color: #CCE0F5 !important; }
+
+html:not(.nt-dark)[data-paper-theme="lavender"] body { background-color: #F4F0FB !important; }
+html:not(.nt-dark)[data-paper-theme="lavender"] .aio-sidebar,
+html:not(.nt-dark)[data-paper-theme="lavender"] #main-header { background-color: #FAF8FE !important; border-color: #DDD2F3 !important; }
+
+html:not(.nt-dark)[data-paper-theme="honey"] body { background-color: #FCF3DC !important; }
+html:not(.nt-dark)[data-paper-theme="honey"] .aio-sidebar,
+html:not(.nt-dark)[data-paper-theme="honey"] #main-header { background-color: #FFF9EB !important; border-color: #EFE0B8 !important; }
+
+/* Avatar Frames */
+.eg53-mascot-avatar.eg57-frame-emerald { border: 3px solid #10B981 !important; box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.18) !important; }
+.eg53-mascot-avatar.eg57-frame-gold { border: 3px solid #F59E0B !important; box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22) !important; background: #FFFBEB !important; }
+.eg53-mascot-avatar.eg57-frame-sakura { border: 3px solid #F472B6 !important; box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.20) !important; background: #FDF2F8 !important; }
+.eg53-mascot-avatar.eg57-frame-aurora { border: 3px solid #6366F1 !important; box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.26) !important; background: linear-gradient(135deg, #ECFEFF, #EEF2FF) !important; }
+.eg53-mascot-avatar.eg57-frame-royal { border: 3px solid #9333EA !important; box-shadow: 0 0 14px rgba(168, 85, 247, 0.35), 0 0 0 4px rgba(250, 204, 21, 0.28) !important; background: linear-gradient(135deg, #FAF5FF, #FEF3C7) !important; }
