@@ -439,7 +439,15 @@
           const prev = new Date(state.lastStudyDate + 'T00:00:00Z').getTime();
           const curr = new Date(today + 'T00:00:00Z').getTime();
           const diffDays = Math.round((curr - prev) / DAY_MS);
-          state.streak = diffDays === 1 ? state.streak + 1 : 1;
+          if (diffDays === 1) {
+            state.streak = state.streak + 1;
+          } else if (diffDays === 2 && state.engage && state.engage.streakShields > 0 && state.streak > 0) {
+            state.engage.streakShields -= 1;
+            state.streak = state.streak + 1;
+            showToast(`🛡️ Khiên bảo vệ đã cứu chuỗi ${state.streak} ngày của bạn!`);
+          } else {
+            state.streak = 1;
+          }
         } else {
           state.streak = 1;
         }
@@ -450,6 +458,8 @@
     function addXp(amount, msg) {
       state.xp += amount;
       recordDailyActivity(amount);
+      const inferredLang = (state.mainNav === 'chinese' || (state.mainNav === 'typing' && ui.typingLang === 'zh') || (state.mainNav === 'bank' && ui.bankLang === 'zh') || (state.mainNav === 'tutor' && ui.aiLang === 'zh') || (state.mainNav === 'grammar' && ui.aioGrammarLang === 'zh') || (state.mainNav === 'pronunciation' && ui.pronLang === 'zh') || (state.mainNav === 'exercises' && ui.exLang === 'zh') || ((state.mainNav === 'reading' || state.mainNav === 'review') && ui.oqLang === 'zh')) ? 'zh' : 'en';
+      if (window.EngStartEngagement?.record) window.EngStartEngagement.record('xp', { amount, lang: inferredLang });
       saveState();
       updateHeader();
       if (msg) showToast(msg);
@@ -4807,6 +4817,10 @@
     }
 
     function renderHomePage() {
+      if (window.EngStartEngagement && typeof window.EngStartEngagement.renderHome === 'function') {
+        window.EngStartEngagement.renderHome();
+        return;
+      }
       const el = document.getElementById('page-home');
       if (!el) return;
       const { due } = getSrsBuckets();
@@ -7195,7 +7209,12 @@
       if (!s || (s.type !== 'cards' && s.type !== 'srs_cards') || s.done || !s.flipped || !Number.isInteger(quality) || quality < 0 || quality > 3) return;
       const w = s.items[s.idx];
       updateSrsWord(w.id, quality);
-      if (quality >= 2) addXp(5);
+      if (quality >= 2) {
+        addXp(5);
+        window.EngStartEngagement?.record?.('correct', { lang: 'en' });
+      } else {
+        window.EngStartEngagement?.record?.('action', { lang: 'en' });
+      }
 
       if (s.idx + 1 < s.items.length) {
         s.idx += 1;
@@ -7426,7 +7445,12 @@
       if (exOpt && ui.session && typeof ui.session.picked !== 'number') {
         const idx = Number(exOpt.dataset.exOpt);
         ui.session.picked = idx;
-        if (ui.session.items[ui.session.idx].options[idx].isCorrect) ui.session.score += 1;
+        if (ui.session.items[ui.session.idx].options[idx].isCorrect) {
+          ui.session.score += 1;
+          window.EngStartEngagement?.record?.('correct', { lang: 'en' });
+        } else {
+          window.EngStartEngagement?.record?.('wrong', { lang: 'en' });
+        }
         renderStudySession();
         return;
       }
@@ -7601,7 +7625,10 @@
         ui.exPicked = picked;
         if (picked === cur.ans) {
           ui.exCorrect = (ui.exCorrect || 0) + 1;
+          window.EngStartEngagement?.record?.('correct', { lang: ui.exLang || 'en' });
           addXp(5, 'Đúng bài tập (+5 XP)');
+        } else {
+          window.EngStartEngagement?.record?.('wrong', { lang: ui.exLang || 'en' });
         }
         renderExercisesPage();
         return;
@@ -7616,7 +7643,10 @@
         ui.exFillChecked = ok;
         if (ok) {
           ui.exCorrect = (ui.exCorrect || 0) + 1;
+          window.EngStartEngagement?.record?.('correct', { lang: ui.exLang || 'en' });
           addXp(5, 'Điền từ chính xác (+5 XP)');
+        } else {
+          window.EngStartEngagement?.record?.('wrong', { lang: ui.exLang || 'en' });
         }
         renderExercisesPage();
         return;
@@ -7651,7 +7681,10 @@
         ui.exOrderChecked = ok;
         if (ok) {
           ui.exCorrect = (ui.exCorrect || 0) + 1;
+          window.EngStartEngagement?.record?.('correct', { lang: ui.exLang || 'en' });
           addXp(10, 'Sắp xếp câu đúng (+10 XP)');
+        } else {
+          window.EngStartEngagement?.record?.('wrong', { lang: ui.exLang || 'en' });
         }
         renderExercisesPage();
         return;
@@ -7890,7 +7923,12 @@
         if (tp) {
           const sent = tp.sentences[ui.typingSentenceIdx || 0];
           const scored = scoreSentenceMatch(sent.target, ui.typingInput || '', ui.typingLang === 'zh');
-          if (scored.pct >= 70) addXp(10, 'Gõ câu chuẩn xác (+10 XP)');
+          if (scored.pct >= 70) {
+            window.EngStartEngagement?.record?.('correct', { lang: ui.typingLang || 'en' });
+            addXp(10, 'Gõ câu chuẩn xác (+10 XP)');
+          } else {
+            window.EngStartEngagement?.record?.('wrong', { lang: ui.typingLang || 'en' });
+          }
           ui.typingSentenceIdx = ((ui.typingSentenceIdx || 0) + 1) % tp.sentences.length;
           ui.typingInput = '';
           renderTypingPage();

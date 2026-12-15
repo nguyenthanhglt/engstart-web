@@ -15,6 +15,7 @@
     theme: 'light',
     motion: 'full',
     typingSound: true,
+    sfx: true,
     allowAi: true,
     feedMode: 'id',
     hideLeaderboard: false,
@@ -357,6 +358,13 @@
                     <button type="button" data-ps="typing-sound" data-val="off" class="ps45-seg-btn ${!s.typingSound ? 'is-green' : ''}">Tắt</button>
                   </div>
                 </div>
+                <div class="grid grid-cols-1 sm:grid-cols-[110px_1fr] items-center gap-2">
+                  <span class="text-xs font-extrabold text-slate-700">Âm thanh game</span>
+                  <div class="ps45-seg ps45-seg-2">
+                    <button type="button" data-ps="sfx" data-val="on" class="ps45-seg-btn ${s.sfx !== false ? 'is-green' : ''}">Bật</button>
+                    <button type="button" data-ps="sfx" data-val="off" class="ps45-seg-btn ${s.sfx === false ? 'is-green' : ''}">Tắt</button>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -522,6 +530,13 @@
       if (act === 'theme') { s.theme = val; persist(); render(); return; }
       if (act === 'motion') { s.motion = val; persist(); render(); return; }
       if (act === 'typing-sound') { s.typingSound = val === 'on'; persist(); render(); return; }
+      if (act === 'sfx') {
+        s.sfx = val === 'on';
+        persist(s.sfx ? 'Đã bật âm thanh hiệu ứng & combo!' : 'Đã tắt âm thanh hiệu ứng game.');
+        if (s.sfx) window.EngStartEngagement?.playCorrect?.(2);
+        render();
+        return;
+      }
       if (act === 'feed-mode') { s.feedMode = val; persist(); render(); return; }
       if (act === 'toggle') {
         s[val] = !s[val];
