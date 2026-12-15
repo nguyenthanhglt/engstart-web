@@ -1,6 +1,21 @@
-// Vercel Serverless Function: /api/transcript (v9 — Dịch gộp 1 request duy nhất, không bị giới hạn 429!)
-// - Tầng 1: Gemini 3.8 Flash (8s).
-// - Tầng 2: Google Translate gộp theo cụm 15 dòng/request (chống 429) -> Dự phòng MyMemory API.
+// Vercel Serverless Function: /api/transcript (v52 — Real Gemini model fallback + per-IP rate limit)
+const rateLimits = new Map();
+function checkRateLimit(req, maxPerMin = 15) {
+  const ip = String(req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim().slice(0, 100);
+  const now = Date.now();
+  if (rateLimits.size > 1500) rateLimits.clear();
+  const prev = rateLimits.get(ip);
+  const rec = prev && now - prev.at < 60000 ? prev : { at: now, count: 0 };
+  rec.count += 1;
+  rateLimits.set(ip, rec);
+  return rec.count <= maxPerMin;
+}
+const GEMINI_MODELS = [
+  (process.env.GEMINI_MODEL || '').trim(),
+  'gemini-2.5-flash',
+  'gemini-flash-latest',
+  'gemini-2.5-flash-lite'
+].filter((v, i, a) => v && /^[a-zA-Z0-9._-]+$/.test(v) && a.indexOf(v) === i);
 
 function fetchWithTimeout(url, options, ms) {
   const controller = new AbortController();
@@ -132,32 +147,43 @@ async function translateTextLinesWithGemini(chunk, isZh, apiKey) {
 
   const bodyObj = {
     contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.2, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
+    generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
   };
 
-  const r = await fetchWithTimeout(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyObj) },
-    8000
-  );
-  if (!r.ok) throw new Error(`Gemini HTTP ${r.status}`);
-  const data = await r.json();
-  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  const m = raw.match(/\[[\s\S]*\]/);
-  if (!m) throw new Error('No JSON');
-  const arr = JSON.parse(m[0]);
-  const map = new Map();
-  arr.forEach((it, idx) => map.set(typeof it.i === 'number' ? it.i : idx, it));
-  return chunk.map((ln, idx) => {
-    const tr = map.get(idx) || {};
-    return {
-      start: ln.start,
-      end: ln.end,
-      text: String(tr.text || ln.text).trim(),
-      ipa: String(tr.ipa || '').trim(),
-      vi: String(tr.vi || ln.text).trim()
-    };
-  });
+  let lastErr = new Error('Gemini unavailable');
+  for (const model of GEMINI_MODELS) {
+    try {
+      const r = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyObj) },
+        9000
+      );
+      if (!r.ok) { lastErr = new Error(`Gemini HTTP ${r.status}`); continue; }
+      const data = await r.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const m = raw.match(/\[[\s\S]*\]/);
+      if (!m) { lastErr = new Error('No JSON'); continue; }
+      const arr = JSON.parse(m[0]);
+      const map = new Map();
+      arr.forEach((it, idx) => map.set(typeof it.i === 'number' ? it.i : idx, it));
+      return {
+        model,
+        lines: chunk.map((ln, idx) => {
+          const tr = map.get(idx) || {};
+          return {
+            start: ln.start,
+            end: ln.end,
+            text: String(tr.text || ln.text).trim(),
+            ipa: String(tr.ipa || '').trim(),
+            vi: String(tr.vi || ln.text).trim()
+          };
+        })
+      };
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr;
 }
 
 module.exports = async function handler(req, res) {
@@ -166,6 +192,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
+  if (!checkRateLimit(req, 15)) return res.status(429).json({ error: 'Bạn thao tác hơi nhanh. Vui lòng thử lại sau 1 phút.' });
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
 
   if (req.method === 'POST') {
@@ -177,9 +204,11 @@ module.exports = async function handler(req, res) {
       const slice = parsed.slice(0, 40);
 
       let translated = null;
-      let engine = 'gemini-3.8-flash';
+      let engine = 'gemini-2.5-flash';
       try {
-        translated = await translateTextLinesWithGemini(slice, isZh, apiKey);
+        const out = await translateTextLinesWithGemini(slice, isZh, apiKey);
+        translated = out.lines;
+        engine = out.model;
       } catch {
         engine = 'google-batch-fast';
         translated = await translateBatchFallback(slice, isZh);
@@ -203,23 +232,27 @@ module.exports = async function handler(req, res) {
       ? `Listen to ${startSec}s–${endSec}s and return ONLY a JSON array of 6-10 subtitle lines: [{"start":${startSec},"end":${startSec + 4},"text":"Simplified Chinese","ipa":"Pinyin","vi":"Vietnamese"}]`
       : `Listen to ${startSec}s–${endSec}s and return ONLY a JSON array of 6-10 subtitle lines: [{"start":${startSec},"end":${startSec + 4},"text":"Natural English","ipa":"","vi":"Vietnamese"}]`;
 
-    const gRes = await fetchWithTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { fileData: { fileUri: ytUrl, mimeType: 'video/mp4' }, videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: 0.2 } },
-              { text: prompt }
-            ]
-          }],
-          generationConfig: { temperature: 0.2, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
-        })
-      },
-      25000
-    );
+    let gRes = null;
+    for (const model of GEMINI_MODELS) {
+      gRes = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { fileData: { fileUri: ytUrl, mimeType: 'video/mp4' }, videoMetadata: { startOffset: `${startSec}s`, endOffset: `${endSec}s`, fps: 0.2 } },
+                { text: prompt }
+              ]
+            }],
+            generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+          })
+        },
+        25000
+      );
+      if (gRes.ok || gRes.status !== 404) break;
+    }
 
     if (!gRes.ok) {
       return res.status(502).json({ error: 'Gemini AI đang quá tải tạm thời. Bạn dán lời thoại YouTube vào ô bên dưới để dịch song ngữ siêu tốc nhé!' });

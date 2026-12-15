@@ -1,4 +1,18 @@
-// Vercel Serverless Function: /api/chat (v15 — Tự dò model Gemini đang mở cho Key + hỗ trợ ?test=1 để kiểm tra trực tiếp!)
+// Vercel Serverless Function: /api/chat (v52 — Cache model discovery, per-IP rate limit, real Gemini models, safe Google fallback)
+
+let cachedModels = null;
+const rateLimits = new Map();
+
+function checkRateLimit(req, maxPerMin = 25) {
+  const ip = String(req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim().slice(0, 100);
+  const now = Date.now();
+  if (rateLimits.size > 1500) rateLimits.clear();
+  const prev = rateLimits.get(ip);
+  const rec = prev && now - prev.at < 60000 ? prev : { at: now, count: 0 };
+  rec.count += 1;
+  rateLimits.set(ip, rec);
+  return rec.count <= maxPerMin;
+}
 
 function fetchWithTimeout(url, options, ms) {
   const controller = new AbortController();
@@ -7,11 +21,13 @@ function fetchWithTimeout(url, options, ms) {
 }
 
 async function discoverFlashModels(apiKey) {
+  if (!apiKey) return [];
+  if (cachedModels && Date.now() - cachedModels.at < 3600000) return cachedModels.list;
   try {
     const r = await fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
       {},
-      6000
+      5000
     );
     if (!r.ok) return [];
     const data = await r.json();
@@ -19,12 +35,13 @@ async function discoverFlashModels(apiKey) {
       .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
       .map(m => String(m.name || '').replace(/^models\//, ''))
       .filter(name => /gemini/i.test(name));
-    // Prefer flash / lite models first for speed
     const flashFirst = [
-      ...list.filter(n => /flash-lite|flash/i.test(n) && !/image|tts|audio|live|thinking/i.test(n)),
+      ...list.filter(n => /flash-lite|flash/i.test(n) && !/image|tts|audio|live|thinking|robotics/i.test(n)),
       ...list.filter(n => !/flash/i.test(n) && !/embedding|imagen|veo|aqa/i.test(n))
     ];
-    return [...new Set(flashFirst)].slice(0, 6);
+    const result = [...new Set(flashFirst)].slice(0, 5);
+    cachedModels = { at: Date.now(), list: result };
+    return result;
   } catch {
     return [];
   }
@@ -32,7 +49,7 @@ async function discoverFlashModels(apiKey) {
 
 async function callGeminiSmart(prompt, apiKey) {
   const discovered = await discoverFlashModels(apiKey);
-  const candidates = [...new Set([...discovered, 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'])];
+  const candidates = [...new Set([...discovered, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
   const errors = [];
 
   for (const model of candidates) {
@@ -77,7 +94,8 @@ module.exports = async function handler(req, res) {
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (req.method === 'GET') {
-    if (req.query && req.query.test === '1') {
+    const adminToken = (process.env.CHAT_TEST_TOKEN || '').trim();
+    if (req.query && req.query.test === '1' && adminToken && req.query.token === adminToken) {
       const models = await discoverFlashModels(apiKey);
       try {
         const out = await callGeminiSmart('Student asks: "Bạn có biết Gia Lai ở đâu không?". Reply ONLY JSON: {"en":"short friendly answer about Gia Lai in English","vi":"Vietnamese translation","tip":"","suggestions":["Yes!"]}', apiKey);
@@ -90,7 +108,7 @@ module.exports = async function handler(req, res) {
   }
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  if (!apiKey) return res.status(503).json({ error: 'Server GEMINI_API_KEY is not configured' });
+  if (!checkRateLimit(req, 25)) return res.status(429).json({ error: 'Bạn gửi yêu cầu hơi nhanh. Hãy chờ 1 phút rồi thử lại nhé.' });
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
@@ -156,6 +174,8 @@ Keep keywords to 2-4 useful phrases. No markdown fences, ONLY raw JSON.`;
 
       return res.status(502).json({ error: 'Dịch vụ dịch đang bận. Vui lòng thử lại sau vài giây.' });
     }
+
+    if (!apiKey) return res.status(503).json({ error: 'Server GEMINI_API_KEY is not configured' });
 
     if (body.mode === 'reading') {
       const isZhRead = body.lang === 'zh';

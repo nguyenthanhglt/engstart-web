@@ -83,6 +83,7 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+  min-width: 0;
 }
 
 .ps45-card {
@@ -92,6 +93,19 @@
   border: 1px solid rgba(120, 98, 66, 0.16);
   box-shadow: 0 4px 16px rgba(74, 58, 34, 0.05);
   scroll-margin-top: 84px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+@media (max-width: 480px) {
+  .ps45-card {
+    padding: 16px 14px;
+  }
+  .ps45-head {
+    padding: 14px 14px 12px;
+  }
 }
 
 .ps45-card::before {
@@ -200,11 +214,15 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .ps45-input-box input,
 .ps45-input-box select {
   width: 100%;
+  min-width: 0;
   border: none;
   outline: none;
   background: transparent;
@@ -424,23 +442,275 @@
 .ps45-preset-btn:hover { transform: scale(1.08); }
 .ps45-preset-btn.is-active { border-color: #B45319; box-shadow: 0 0 0 2px rgba(180, 83, 25, 0.22); }
 
-/* Global Dark Mode & Reduce Motion support */
+/* Global Dark Mode & Reduce Motion support (comprehensive coverage across modules) */
 html.nt-dark body {
-  background-color: #14171D !important;
+  background-color: #11151C !important;
   color: #E5E7EB !important;
 }
 
 html.nt-dark .aio-sidebar,
 html.nt-dark #main-header,
-html.nt-dark .ps45-head,
-html.nt-dark .ps45-ivory {
-  background-color: #1C2029 !important;
-  border-color: #2D3342 !important;
+html.nt-dark #main-header > div {
+  background-color: #181D27 !important;
+  border-color: #2A3242 !important;
   color: #F3F4F6 !important;
 }
 
-html.nt-dark .ps45-card {
-  filter: brightness(0.88) contrast(1.05);
+html.nt-dark .aio-sidebar .main-nav-btn,
+html.nt-dark .aio-sidebar #header-notebook-btn,
+html.nt-dark #main-header .main-nav-btn {
+  color: #CBD5E1 !important;
+}
+
+html.nt-dark .aio-sidebar .main-nav-btn:hover,
+html.nt-dark .aio-sidebar #header-notebook-btn:hover {
+  background-color: #232B3A !important;
+  color: #FFFFFF !important;
+}
+
+html.nt-dark .aio-nav-active {
+  background-color: #1D3B5C !important;
+  color: #E0F2FE !important;
+  border-color: #38BDF8 !important;
+}
+
+html.nt-dark .aio-sidebar .bg-\[\#F2ECE0\] {
+  background-color: #232B3A !important;
+}
+
+html.nt-dark .global-lang-btn {
+  color: #94A3B8 !important;
+}
+
+html.nt-dark .global-lang-btn.bg-white {
+  background-color: #2E394D !important;
+  color: #F8FAFC !important;
+}
+
+html.nt-dark .bg-white,
+html.nt-dark .bg-white\/90,
+html.nt-dark .bg-white\/85,
+html.nt-dark .bg-white\/80,
+html.nt-dark .bg-\[\#FAF6EE\],
+html.nt-dark .bg-\[\#FDFBF6\],
+html.nt-dark .bg-\[\#F6F2E9\],
+html.nt-dark .bg-slate-50,
+html.nt-dark .bg-slate-50\/70,
+html.nt-dark .bg-slate-50\/50 {
+  background-color: #1B212C !important;
+  border-color: #2D3648 !important;
+}
+
+html.nt-dark .bg-slate-100 {
+  background-color: #242C3B !important;
+  border-color: #334155 !important;
+}
+
+html.nt-dark .text-slate-900,
+html.nt-dark .text-slate-800 {
+  color: #F1F5F9 !important;
+}
+
+html.nt-dark .text-slate-700,
+html.nt-dark .text-slate-600 {
+  color: #CBD5E1 !important;
+}
+
+html.nt-dark .text-slate-500,
+html.nt-dark .text-slate-400 {
+  color: #94A3B8 !important;
+}
+
+html.nt-dark .border-slate-200,
+html.nt-dark .border-slate-200\/80,
+html.nt-dark .border-slate-100,
+html.nt-dark .border-\[\#E6DEC9\],
+html.nt-dark .border-\[\#EAE2D3\],
+html.nt-dark .border-\[\#E5DEC9\],
+html.nt-dark .border-\[\#E5D6B5\] {
+  border-color: #2D3648 !important;
+}
+
+html.nt-dark .aio-grid-paper,
+html.nt-dark .aio-honey-panel,
+html.nt-dark .aio-peach-panel,
+html.nt-dark .aio-sky-banner,
+html.nt-dark .aio-lavender-banner,
+html.nt-dark .aio-orange-banner,
+html.nt-dark .aio-mint-banner,
+html.nt-dark .aio-cyan-banner,
+html.nt-dark .aio-pink-banner,
+html.nt-dark .aio-sand-banner,
+html.nt-dark .aio-coral-banner {
+  background: #1D2533 !important;
+  border-color: #323E54 !important;
+  color: #F1F5F9 !important;
+}
+
+html.nt-dark input,
+html.nt-dark textarea,
+html.nt-dark select {
+  background-color: #141923 !important;
+  color: #F1F5F9 !important;
+  border-color: #334155 !important;
+}
+
+/* Settings page dark mode */
+html.nt-dark .ps45-head,
+html.nt-dark .ps45-card,
+html.nt-dark .ps45-ivory {
+  background: #1B212C !important;
+  background-image: none !important;
+  border-color: #2D3648 !important;
+  color: #F1F5F9 !important;
+}
+
+html.nt-dark .ps45-head::before,
+html.nt-dark .ps45-card::before {
+  opacity: 0.35;
+}
+
+html.nt-dark .ps45-title,
+html.nt-dark .ps45-card-title h3 {
+  color: #F8FAFC !important;
+}
+
+html.nt-dark .ps45-label {
+  color: #94A3B8 !important;
+}
+
+html.nt-dark .ps45-tab {
+  background: #242C3B !important;
+  border-color: #334155 !important;
+  color: #CBD5E1 !important;
+}
+
+html.nt-dark .ps45-tab.is-active {
+  background: #B45309 !important;
+  border-color: #B45309 !important;
+  color: #FFFFFF !important;
+}
+
+html.nt-dark .ps45-input-box,
+html.nt-dark .ps45-row,
+html.nt-dark .ps45-btn,
+html.nt-dark .ps45-seg,
+html.nt-dark .ps45-level-opt,
+html.nt-dark .ps45-accent-card,
+html.nt-dark .ps45-preset-btn {
+  background: #141923 !important;
+  border-color: #334155 !important;
+  color: #E2E8F0 !important;
+}
+
+html.nt-dark .ps45-input-box input,
+html.nt-dark .ps45-seg-btn {
+  color: #E2E8F0 !important;
+}
+
+html.nt-dark .ps45-accent-card.is-active {
+  background: #1D4ED8 !important;
+  border-color: #3B82F6 !important;
+  color: #FFFFFF !important;
+}
+
+html.nt-dark .ps45-level-opt.is-active {
+  background: #92400E !important;
+  border-color: #D97706 !important;
+  color: #FFFFFF !important;
+}
+
+/* Isolated modules (Roadmaps, Dictionary, Vocab, Videos, Practice Lab, Pronunciation, Translator) */
+html.nt-dark .rm-shell,
+html.nt-dark .rm-panel,
+html.nt-dark .rm-hero,
+html.nt-dark .rm-stats > div,
+html.nt-dark .rm-foundation,
+html.nt-dark .rm-topic,
+html.nt-dark .rm-stage,
+html.nt-dark .rm-lesson,
+html.nt-dark .rm-shortcut,
+html.nt-dark .rm-resume,
+html.nt-dark .rm47-head,
+html.nt-dark .rm47-lesson,
+html.nt-dark .rm47-step,
+html.nt-dark .rm47-word,
+html.nt-dark .rm47-placement,
+html.nt-dark .nd-banner,
+html.nt-dark .nd-panel,
+html.nt-dark .nd-chip,
+html.nt-dark .nd-related-row,
+html.nt-dark .nd-btn,
+html.nt-dark .vl-banner,
+html.nt-dark .vl-panel,
+html.nt-dark .vl-deck,
+html.nt-dark .vl-mini,
+html.nt-dark .vl-stat-grid > div,
+html.nt-dark .vl-topic,
+html.nt-dark .vl-word-row,
+html.nt-dark .vl-study-card,
+html.nt-dark .vl-btn,
+html.nt-dark .ev-head,
+html.nt-dark .ev-panel,
+html.nt-dark .ev-card,
+html.nt-dark .ev36 button,
+html.nt-dark .lab-hero,
+html.nt-dark .lab-metrics > div,
+html.nt-dark .lab-tile,
+html.nt-dark .lab-week,
+html.nt-dark .lab-footer,
+html.nt-dark .lab-play,
+html.nt-dark .nt31-panel,
+html.nt-dark .nt31-tile,
+html.nt-dark .nt31-roadmap,
+html.nt-dark .nt31-stage,
+html.nt-dark .nt31-toolbar,
+html.nt-dark .nt-ipa-button,
+html.nt-dark .st49-tabs,
+html.nt-dark .st49-hero,
+html.nt-dark .st49-input-card,
+html.nt-dark .st49-main-card,
+html.nt-dark .st49-alt-card,
+html.nt-dark .st49-explain-card,
+html.nt-dark .st49-btn,
+html.nt-dark .st49-sample-btn {
+  background: #1B212C !important;
+  background-image: none !important;
+  border-color: #2D3648 !important;
+  color: #E5E7EB !important;
+}
+
+html.nt-dark .rm-shell h1,
+html.nt-dark .rm-shell h2,
+html.nt-dark .rm-shell h3,
+html.nt-dark .rm-shell strong,
+html.nt-dark .nd-shell h1,
+html.nt-dark .nd-shell h2,
+html.nt-dark .nd-shell strong,
+html.nt-dark .nd-shell b,
+html.nt-dark .vl-banner h1,
+html.nt-dark .vl-panel h2,
+html.nt-dark .vl-panel strong,
+html.nt-dark .ev36 h1,
+html.nt-dark .ev36 h2,
+html.nt-dark .ev36 h3,
+html.nt-dark .lab-hero h2,
+html.nt-dark .lab-tile h3,
+html.nt-dark .nt31-tile strong,
+html.nt-dark .st49-hero h2,
+html.nt-dark .st49-main-text {
+  color: #F8FAFC !important;
+}
+
+html.nt-dark .rm-btn.rm-primary,
+html.nt-dark .nd-btn.nd-primary,
+html.nt-dark .vl-btn.vl-primary,
+html.nt-dark .ev-primary,
+html.nt-dark .st49-tab.is-active,
+html.nt-dark .st49-btn-primary {
+  background: #0284C7 !important;
+  border-color: #0284C7 !important;
+  color: #FFFFFF !important;
 }
 
 html.nt-reduce-motion *,

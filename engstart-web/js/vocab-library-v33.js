@@ -14,7 +14,7 @@
   const chineseLevels=['HSK1','HSK2','HSK3','HSK4','HSK5','HSK6','HSK7-9'];
   const levels=()=>lang==='zh'?chineseLevels:englishLevels;
   const levelOf=v=>String(v||'').toUpperCase().replace(/\s/g,'');
-  const topicById={greeting:'people',education:'education',family:'people',work:'work',food:'food',shopping:'money',daily:'home',travel:'travel',health:'health',tech:'tech',colors:'quality',animals:'nature',plants:'nature',numbers:'time',vehicles:'travel',objects:'home',body:'health',clothes:'home',sports:'sport',emotions:'emotion',house:'home',finance:'money',career:'work',social:'society',zh_greet:'people',zh_num:'time',zh_family:'people',zh_food:'food',zh_shop:'money',zh_daily:'time',zh_color_animal:'nature',zh_travel:'travel',zh_health:'health',zh_work:'work',zh_edu:'education',zh_tech:'tech'};
+  const topicById={greeting:'people',education:'education',family:'people',work:'work',food:'food',shopping:'money',daily:'home',travel:'travel',health:'health',tech:'tech',colors:'quality',animals:'nature',plants:'nature',numbers:'time',vehicles:'travel',objects:'home',body:'health',clothes:'home',sports:'sport',emotions:'emotion',house:'home',finance:'money',career:'work',social:'society',zh_greet:'people',zh_num:'time',zh_family:'people',zh_food:'food',zh_shop:'money',zh_daily:'time',zh_color_animal:'nature',zh_travel:'travel',zh_health:'health',zh_work:'work',zh_house:'home',zh_adj:'quality',zh_edu:'education',zh_tech:'tech'};
   const topicWords={
     people:'baby boy girl child friend relationship neighbor neighbour partner guest family person people adult parent colleague acquaintance',
     emotion:'afraid alone angry brave happy sad funny excited tired nervous upset proud kind clever lucky lazy calm worried surprised lonely shy friendly',

@@ -62,7 +62,7 @@
     root.classList.toggle('nt-dark', isDark);
     root.classList.toggle('nt-reduce-motion', s.motion === 'reduced');
     if (typeof ui !== 'undefined' && ui) {
-      ui.ipaAccent = s.accent === 'us' ? 'us' : 'uk';
+      ui.ipaAccent = s.accent === 'us' ? 'en-US' : 'en-GB';
     }
   }
 
@@ -171,8 +171,8 @@
             <!-- HỒ SƠ -->
             <section id="ps-profile" class="ps45-card ps45-grid-bg ps45-pink space-y-3">
               <div class="ps45-card-title"><h3>👤 Hồ sơ.</h3></div>
-              <div class="flex items-start gap-3.5">
-                <div class="flex flex-col items-center gap-2 shrink-0">
+              <div class="flex flex-col sm:flex-row items-start gap-3.5">
+                <div class="flex flex-row sm:flex-col items-center gap-2 shrink-0">
                   ${avatarHtml}
                   <div class="flex items-center gap-1.5">
                     <label for="ps45-avatar-file" class="ps45-btn" style="padding:5px 10px;font-size:11px;">📷 Đổi ảnh</label>
@@ -180,13 +180,13 @@
                     ${customAvatar ? `<button type="button" data-ps="clear-avatar" class="ps45-btn" style="padding:5px 8px;font-size:11px;">✕</button>` : ''}
                   </div>
                 </div>
-                <div class="flex-1 min-w-0 space-y-2">
+                <div class="w-full sm:flex-1 min-w-0 space-y-2">
                   <label class="ps45-label" for="ps45-name">Tên hiển thị</label>
-                  <div class="flex items-center gap-2">
-                    <div class="ps45-input-box flex-1">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <div class="ps45-input-box flex-1 min-w-0">
                       <input type="text" id="ps45-name" value="${esc(displayName)}" maxlength="40" placeholder="Nhập tên hiển thị của bạn" />
                     </div>
-                    <button type="button" data-ps="save-name" class="ps45-btn" style="background:#1F2937;color:#FFF;border-color:#1F2937;">Lưu</button>
+                    <button type="button" data-ps="save-name" class="ps45-btn shrink-0" style="background:#1F2937;color:#FFF;border-color:#1F2937;">Lưu</button>
                   </div>
                   <div>
                     <span class="ps45-label" style="margin-bottom:4px;">Hoặc chọn linh vật đại diện:</span>
@@ -381,16 +381,9 @@
               <div class="ps45-row">
                 <div>
                   <div class="text-xs font-extrabold text-slate-800">Ẩn tôi khỏi bảng xếp hạng</div>
-                  <div class="text-[11px] text-slate-500">Người khác không thấy tên, điểm, cấp và XP của bạn.</div>
+                  <div class="text-[11px] text-slate-500">Điểm đua tốc độ 60s chỉ lưu trên máy, không gửi lên bảng xếp hạng công khai.</div>
                 </div>
                 <button type="button" role="switch" aria-checked="${s.hideLeaderboard}" data-ps="toggle" data-val="hideLeaderboard" class="ps45-switch"></button>
-              </div>
-              <div class="ps45-row">
-                <div>
-                  <div class="text-xs font-extrabold text-slate-800">Ẩn trạng thái online</div>
-                  <div class="text-[11px] text-slate-500">Bạn bè không thấy bạn đang học gì.</div>
-                </div>
-                <button type="button" role="switch" aria-checked="${s.hideOnline}" data-ps="toggle" data-val="hideOnline" class="ps45-switch"></button>
               </div>
               <div class="ps45-row">
                 <div class="text-xs font-extrabold text-slate-800">Sao lưu dữ liệu học (JSON)</div>
@@ -509,8 +502,8 @@
       if (act === 'level') { s.level = val; persist('Đã cập nhật trình độ ' + val); render(); return; }
       if (act === 'daily-min') {
         s.dailyMinutes = Number(val) || 30;
-        if (state) state.dailyGoal = Math.max(20, Math.round(s.dailyMinutes * 1.5));
-        persist('Đã lưu mục tiêu ' + (s.dailyMinutes >= 60 ? (s.dailyMinutes / 60) + ' giờ/ngày' : s.dailyMinutes + ' phút/ngày'));
+        if (state) state.dailyGoalXp = Math.max(20, Math.round(s.dailyMinutes * 1.5));
+        persist('Đã lưu mục tiêu ' + (s.dailyMinutes >= 60 ? (s.dailyMinutes / 60) + ' giờ/ngày' : s.dailyMinutes + ' phút/ngày') + ' (' + (state ? state.dailyGoalXp : 45) + ' XP)');
         render();
         return;
       }

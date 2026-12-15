@@ -4,7 +4,7 @@
     const DAY_MS = 24 * 60 * 60 * 1000;
 
     const DEFAULT_STATE = {
-      mainNav: 'typing',
+      mainNav: 'home',
       activeTrack: 'vocab',
       selectedTopicId: 'greeting',
       selectedDialogueId: 'd1',
@@ -142,6 +142,31 @@
     };
 
     // ==================== CORE UTILITIES ====================
+    function escapeHtmlSafe(str) {
+      return String(str ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    let _tickCtx = null;
+    function playTypingTick() {
+      if (state && state.settings && state.settings.typingSound === false) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!_tickCtx) _tickCtx = new AudioCtx();
+        if (_tickCtx.state === 'suspended') _tickCtx.resume().catch(() => {});
+        const osc = _tickCtx.createOscillator();
+        const gain = _tickCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, _tickCtx.currentTime);
+        gain.gain.setValueAtTime(0.03, _tickCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, _tickCtx.currentTime + 0.035);
+        osc.connect(gain);
+        gain.connect(_tickCtx.destination);
+        osc.start();
+        osc.stop(_tickCtx.currentTime + 0.04);
+      } catch (e) {}
+    }
+
     let toastTimer = null;
     function showToast(msg) {
       const toast = document.getElementById('toast');
@@ -215,29 +240,61 @@
       playChineseAudioFallback(clean, rate);
     }
 
+    let _enAudioEl = null;
     function speakText(text, customRate, pitch, onEnd) {
+      const clean = String(text || '').trim();
+      if (!clean) { if (onEnd) onEnd(); return; }
       const rate = typeof customRate === 'number' ? customRate : state.speechRate;
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        showToast('Trình duyệt hiện chưa hỗ trợ đọc âm thanh.');
-        if (onEnd) onEnd();
-        return;
+      const accent = (state && state.settings && state.settings.accent === 'us') ? 'en-US' : 'en-GB';
+
+      const speakViaBrowser = () => {
+        if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+          showToast('Trình duyệt hiện chưa hỗ trợ đọc âm thanh.');
+          if (onEnd) onEnd();
+          return;
+        }
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(clean);
+          utter.lang = accent;
+          utter.rate = rate;
+          if (typeof pitch === 'number') utter.pitch = pitch;
+          const voices = window.speechSynthesis.getVoices() || [];
+          const want = accent.toLowerCase();
+          const enVoice = voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want && v.name.includes('Google')) ||
+                          voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want) ||
+                          voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+          if (enVoice) utter.voice = enVoice;
+          if (onEnd) utter.onend = onEnd;
+          utter.onerror = () => { if (onEnd) onEnd(); };
+          window.speechSynthesis.speak(utter);
+        } catch (e) {
+          if (onEnd) onEnd();
+        }
+      };
+
+      const isHttp = typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol);
+      if (isHttp && typeof pitch !== 'number' && clean.length <= 180) {
+        try {
+          if (_enAudioEl) { _enAudioEl.pause(); _enAudioEl = null; }
+          const mode = /^[a-zA-Z'-]{1,28}$/.test(clean) ? 'word' : 'phrase';
+          const audio = new Audio(`/api/tts?mode=${mode}&lang=${encodeURIComponent(accent)}&text=${encodeURIComponent(clean)}`);
+          audio.playbackRate = Math.max(0.65, Math.min(1.25, rate || 1.0));
+          _enAudioEl = audio;
+          let handled = false;
+          const fallback = () => {
+            if (handled) return;
+            handled = true;
+            if (_enAudioEl === audio) _enAudioEl = null;
+            speakViaBrowser();
+          };
+          audio.onended = () => { if (_enAudioEl === audio) _enAudioEl = null; if (onEnd) onEnd(); };
+          audio.onerror = fallback;
+          audio.play().catch(fallback);
+          return;
+        } catch (e) {}
       }
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'en-US';
-        utter.rate = rate;
-        if (typeof pitch === 'number') utter.pitch = pitch;
-        const voices = window.speechSynthesis.getVoices();
-        const enVoice = voices.find(v => v.lang === 'en-US' && v.name.includes('Google')) ||
-                        voices.find(v => v.lang && v.lang.startsWith('en-US')) ||
-                        voices.find(v => v.lang && v.lang.startsWith('en'));
-        if (enVoice) utter.voice = enVoice;
-        if (onEnd) utter.onend = onEnd;
-        window.speechSynthesis.speak(utter);
-      } catch (e) {
-        if (onEnd) onEnd();
-      }
+      speakViaBrowser();
     }
 
     // Speech Recognition (Speech-to-Text)
@@ -549,7 +606,7 @@
         btn.classList.toggle('aio-nav-active', active);
         btn.classList.toggle('text-slate-700', !active);
       });
-      const activeLang = (state.mainNav === 'chinese' || (state.mainNav === 'typing' && ui.typingLang === 'zh') || (state.mainNav === 'bank' && ui.bankLang === 'zh') || (state.mainNav === 'tutor' && ui.aiLang === 'zh') || (state.mainNav === 'dictionary' && ui.dictLang === 'zh') || (state.mainNav === 'grammar' && ui.aioGrammarLang === 'zh') || (state.mainNav === 'pronunciation' && ui.pronLang === 'zh') || (state.mainNav === 'videos' && ui.videoLangFilter === 'zh') || (state.mainNav === 'exercises' && ui.exLang === 'zh')) ? 'zh' : 'en';
+      const activeLang = (state.mainNav === 'chinese' || (state.mainNav === 'typing' && ui.typingLang === 'zh') || (state.mainNav === 'bank' && ui.bankLang === 'zh') || (state.mainNav === 'tutor' && ui.aiLang === 'zh') || (state.mainNav === 'dictionary' && ui.dictLang === 'zh') || (state.mainNav === 'grammar' && ui.aioGrammarLang === 'zh') || (state.mainNav === 'pronunciation' && ui.pronLang === 'zh') || (state.mainNav === 'videos' && ui.videoLangFilter === 'zh') || (state.mainNav === 'exercises' && ui.exLang === 'zh') || ((state.mainNav === 'reading' || state.mainNav === 'review') && ui.oqLang === 'zh')) ? 'zh' : 'en';
       document.querySelectorAll('.global-lang-btn').forEach(btn => {
         const isOn = btn.dataset.globalLang === activeLang;
         btn.classList.toggle('bg-white', isOn);
@@ -1669,6 +1726,10 @@
     ];
 
     async function generateAiReadingPassage(topicInput, lang) {
+      if (state && state.settings && state.settings.allowAi === false) {
+        showToast('Bạn đang tắt gửi nội dung cho AI trong Cài đặt → Quyền riêng tư.');
+        return;
+      }
       const topic = String(topicInput || '').trim() || (lang === 'zh' ? 'đi mua sắm cuối tuần' : 'a fun day at the zoo');
       const isZh = lang === 'zh';
       ui.oqAiGenerating = true;
@@ -1748,10 +1809,14 @@
 
     // ==================== SPEED DASH ONLINE LEADERBOARD (SUPABASE + LOCAL FALLBACK) ====================
     function getDashPlayerName() {
+      const s = (state && state.settings) || {};
+      if (s.feedMode === 'anon') return 'Người chơi ẩn danh';
+      const guest = (typeof localStorage !== 'undefined' && localStorage.getItem('engstart_dash_nick')) || '';
+      if (guest) return guest.slice(0, 28);
+      if (s.feedMode === 'id' && s.handle) return ('@' + s.handle).slice(0, 28);
       const saved = (state.profile && state.profile.name && state.profile.name.trim()) || '';
       const meta = (typeof currentAuthUser !== 'undefined' && currentAuthUser && currentAuthUser.user_metadata) || {};
-      const guest = (typeof localStorage !== 'undefined' && localStorage.getItem('engstart_dash_nick')) || '';
-      return (guest || saved || meta.full_name || meta.name || 'Người chơi ẩn danh').slice(0, 28);
+      return (saved || meta.full_name || meta.name || 'Người chơi ẩn danh').slice(0, 28);
     }
 
     async function loadDashLeaderboard(lang, force) {
@@ -1813,19 +1878,25 @@
         try { confetti({ particleCount: 70, spread: 65, origin: { y: 0.65 } }); } catch {}
       }
 
-      try {
-        if (typeof sbClient !== 'undefined' && sbClient) {
-          const { error } = await sbClient.from('engstart_leaderboard').insert([{
-            player_name: playerName,
-            lang: targetLang,
-            score: entry.score,
-            max_combo: entry.max_combo
-          }]);
-          if (!error) {
-            showToast(`🏆 Đã ghi danh ${score} điểm lên Bảng xếp hạng!`);
+      const s = (state && state.settings) || {};
+      const skipOnlineLb = Boolean(s.hideLeaderboard) || s.feedMode === 'none';
+      if (!skipOnlineLb) {
+        try {
+          if (typeof sbClient !== 'undefined' && sbClient) {
+            const { error } = await sbClient.from('engstart_leaderboard').insert([{
+              player_name: playerName,
+              lang: targetLang,
+              score: entry.score,
+              max_combo: entry.max_combo
+            }]);
+            if (!error) {
+              showToast(`🏆 Đã ghi danh ${score} điểm lên Bảng xếp hạng!`);
+            }
           }
-        }
-      } catch {}
+        } catch {}
+      } else {
+        showToast(`Đã lưu ${score} điểm trên máy (đang ẩn khỏi bảng xếp hạng công khai).`);
+      }
       loadDashLeaderboard(targetLang, true);
     }
 
@@ -3031,8 +3102,12 @@
       ui.aiLoading = true;
       renderAiTutorPage();
 
-      // Priority 1: Shared Vercel Serverless Proxy (/api/chat) — no API key needed for visitors!
-      if (window.location && window.location.protocol.startsWith('http') && serverAiEnabled !== false) {
+      // Priority 1: Shared Vercel Serverless Proxy (/api/chat) — respects Privacy allowAi setting
+      const allowAi = !(state && state.settings && state.settings.allowAi === false);
+      if (!allowAi) {
+        showToast('Đang tắt gửi nội dung cho AI (Cài đặt → Quyền riêng tư). Đang dùng chế độ Cô giáo ngoại tuyến.');
+      }
+      if (allowAi && window.location && window.location.protocol.startsWith('http') && serverAiEnabled !== false) {
         try {
           const proxyRes = await fetch('/api/chat', {
             method: 'POST',
@@ -3081,14 +3156,14 @@
         }
       }
 
-      const apiKey = getActiveGeminiKey();
+      const apiKey = allowAi ? getActiveGeminiKey() : '';
       if (apiKey) {
         try {
           const historyText = ui.aiMessages.slice(-8).map(m => `${m.role === 'user' ? 'Student' : (isZh ? 'Teacher Xiaomei' : 'Teacher Sarah')}: ${m.text || m.en}`).join('\n');
           const prompt = isZh
             ? `You are Teacher Xiaomei (小美老师), a warm, encouraging Mandarin Chinese teacher helping a Vietnamese beginner (HSK 1-2) practice "${sc.title}".\nConversation so far:\n${historyText}\n\nReply strictly in JSON with keys: "zh" (1-2 simple Simplified Chinese sentences ending with an easy question), "pinyin" (Pinyin with tone marks), "vi" (natural Vietnamese translation), "tip" (short Vietnamese feedback if needed, else ""), "suggestions" (array of 3 objects with {"zh":"...","pinyin":"..."}). Return ONLY valid JSON.`
             : `You are Teacher Sarah, a warm, encouraging English teacher helping a Vietnamese beginner (A0-A2) practice "${sc.title}".\nConversation so far:\n${historyText}\n\nReply strictly in JSON with keys: "en" (short, simple English reply of 1-2 sentences ending with an easy follow-up question), "vi" (natural Vietnamese translation), "tip" (short Vietnamese grammar correction if needed, else ""), "suggestions" (array of 3 short English sample replies). Return ONLY valid JSON.`;
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
@@ -3263,22 +3338,22 @@
               ${ui.aiMessages.map(m => {
                 if (m.role === 'ai') {
                   const mainTxt = m.text || m.en || '';
-                  const speakAttr = isZh ? `data-speak-zh="${mainTxt.replace(/"/g, '&quot;')}"` : `data-speak="${mainTxt.replace(/"/g, '&quot;')}"`;
+                  const speakAttr = isZh ? `data-speak-zh="${escapeHtmlSafe(mainTxt)}"` : `data-speak="${escapeHtmlSafe(mainTxt)}"`;
                   return `
                     <div class="flex items-start gap-3">
                       <div class="w-8 h-8 rounded-full ${isZh ? 'bg-rose-600' : 'bg-indigo-600'} text-white font-extrabold text-xs flex items-center justify-center shrink-0 mt-1">${isZh ? '美' : 'S'}</div>
                       <div class="max-w-[85%] space-y-1.5">
                         <div class="bg-slate-100 rounded-2xl rounded-tl-xs px-4 py-3 text-slate-900 space-y-1">
                           <div class="flex items-start justify-between gap-2">
-                            <span class="font-bold text-sm sm:text-base leading-snug">${mainTxt}</span>
+                            <span class="font-bold text-sm sm:text-base leading-snug">${escapeHtmlSafe(mainTxt)}</span>
                             <button type="button" ${speakAttr} class="w-7 h-7 rounded-lg bg-white hover:bg-indigo-50 ${isZh ? 'text-rose-600' : 'text-indigo-600'} flex items-center justify-center shrink-0 shadow-2xs" title="Nghe lại">
                               <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
                             </button>
                           </div>
-                          ${m.pinyin ? `<div class="text-xs font-semibold text-rose-600">${m.pinyin}</div>` : ''}
-                          ${ui.aiShowVi && m.vi ? `<div class="text-xs text-slate-500 pt-1 border-t border-slate-200/70">${m.vi}</div>` : ''}
+                          ${m.pinyin ? `<div class="text-xs font-semibold text-rose-600">${escapeHtmlSafe(m.pinyin)}</div>` : ''}
+                          ${ui.aiShowVi && m.vi ? `<div class="text-xs text-slate-500 pt-1 border-t border-slate-200/70">${escapeHtmlSafe(m.vi)}</div>` : ''}
                         </div>
-                        ${m.tip ? `<div class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">${m.tip}</div>` : ''}
+                        ${m.tip ? `<div class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">${escapeHtmlSafe(m.tip)}</div>` : ''}
                       </div>
                     </div>
                   `;
@@ -3286,10 +3361,10 @@
                 return `
                   <div class="flex items-end justify-end gap-2">
                     <div class="max-w-[80%] space-y-1 flex flex-col items-end">
-                      <div class="${isZh ? 'bg-rose-600' : 'bg-indigo-600'} text-white rounded-2xl rounded-tr-xs px-4 py-2.5 text-sm font-semibold">${m.text || m.en}</div>
-                      ${m.tip ? `<div class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-right">${m.tip}</div>` : ''}
+                      <div class="${isZh ? 'bg-rose-600' : 'bg-indigo-600'} text-white rounded-2xl rounded-tr-xs px-4 py-2.5 text-sm font-semibold">${escapeHtmlSafe(m.text || m.en)}</div>
+                      ${m.tip ? `<div class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-right">${escapeHtmlSafe(m.tip)}</div>` : ''}
                     </div>
-                    ${userAvatar ? `<img src="${userAvatar}" alt="Bạn" class="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0" />` : ''}
+                    ${userAvatar ? `<img src="${escapeHtmlSafe(userAvatar)}" alt="Bạn" class="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0" />` : ''}
                   </div>
                 `;
               }).join('')}
@@ -3303,10 +3378,10 @@
                   <div class="text-[11px] font-bold text-slate-500">Gợi ý câu trả lời (bấm để gửi nhanh hoặc tập nói theo):</div>
                   <div class="flex flex-wrap gap-1.5">
                     ${lastAi.suggestions.map(sg => {
-                      const sgVal = typeof sg === 'string' ? sg : sg.zh;
-                      const sgLabel = typeof sg === 'string' ? sg : `${sg.zh} <span class="text-slate-400 font-normal">(${sg.pinyin})</span>`;
+                      const sgVal = typeof sg === 'string' ? sg : (sg.zh || '');
+                      const sgLabel = typeof sg === 'string' ? escapeHtmlSafe(sg) : `${escapeHtmlSafe(sg.zh)} <span class="text-slate-400 font-normal">(${escapeHtmlSafe(sg.pinyin)})</span>`;
                       return `
-                        <button type="button" data-ai-suggest="${sgVal.replace(/"/g, '&quot;')}" class="px-3 py-1.5 rounded-full bg-white ${isZh ? 'hover:bg-rose-50 border-rose-200 text-rose-700' : 'hover:bg-indigo-50 border-indigo-200 text-indigo-700'} border text-xs font-semibold transition-colors">
+                        <button type="button" data-ai-suggest="${escapeHtmlSafe(sgVal)}" class="px-3 py-1.5 rounded-full bg-white ${isZh ? 'hover:bg-rose-50 border-rose-200 text-rose-700' : 'hover:bg-indigo-50 border-indigo-200 text-indigo-700'} border text-xs font-semibold transition-colors">
                           ${sgLabel}
                         </button>
                       `;
@@ -3402,8 +3477,16 @@
           return { ...g, options: shuffledOpts, ans: shuffledOpts.indexOf(correctText), kind: 'grammar' };
         });
         const vocabPart = shuffled.slice(0, 4).map(w => {
-          const wrongs = shuffled.filter(x => x.term !== w.term).slice(0, 3).map(x => x.vi);
-          const opts = [w.vi, ...wrongs].sort(() => Math.random() - 0.5);
+          const seenVi = new Set([w.vi.toLowerCase()]);
+          const wrongs = [];
+          for (const cand of shuffleArray(words)) {
+            if (cand.term !== w.term && !seenVi.has(cand.vi.toLowerCase())) {
+              seenVi.add(cand.vi.toLowerCase());
+              wrongs.push(cand.vi);
+              if (wrongs.length === 3) break;
+            }
+          }
+          const opts = shuffleArray([w.vi, ...wrongs]);
           return {
             kind: 'vocab',
             prompt: `Từ "${w.term}" (${w.sub}) có nghĩa là gì?`,
@@ -3420,9 +3503,10 @@
         return shuffled.slice(0, 6).map(w => {
           let blanked = w.exBlank || '';
           if (!blanked) {
+            const escRe = w.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             if (isZh && w.ex.includes(w.term)) blanked = w.ex.replace(w.term, '____');
-            else if (!isZh && w.ex.toLowerCase().includes(w.term.toLowerCase())) {
-              blanked = w.ex.replace(new RegExp(w.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '____');
+            else if (!isZh && new RegExp(`\\b${escRe}\\b`, 'i').test(w.ex)) {
+              blanked = w.ex.replace(new RegExp(`\\b${escRe}\\b`, 'i'), '____');
             } else {
               blanked = isZh ? `Điền chữ Hán cho nghĩa: "${w.vi}"` : `Điền từ tiếng Anh cho nghĩa: "${w.vi}"`;
             }
@@ -3432,12 +3516,30 @@
       }
 
       if (mode === 'order') {
-        const usable = shuffled.filter(w => isZh ? (w.ex.length >= 4 && w.ex.length <= 10) : (w.ex.split(/\s+/).length >= 4 && w.ex.split(/\s+/).length <= 8));
+        const tokenizeZhSentence = (str) => {
+          const dict = new Set(['我们','你们','他们','这里','那里','每天','今天','明天','昨天','现在','早上','中午','下午','晚上','小时','分钟','星期','喜欢','学习','汉语','中文','越南','越南人','朋友','老师','学生','医生','爸爸','妈妈','哥哥','妹妹','姐姐','弟弟','家人','咖啡','米饭','面条','苹果','好吃','漂亮','可爱','聪明','高兴','难过','容易','重要','便宜','衣服','商店','天气','工作','红色','蓝色','白色','黑色','黄色','兔子','胡萝卜','机场','酒店','护照','地图','左边','右边','直走','一直','前面','出租车','火车','飞机','身体','健康','头疼','眼睛','洗手','生病','医院','休息','运动','公司','办公室','老板','同事','开会','电脑','手机','号码','帮助','问题','没问题','没关系','对不起','不客气','谢谢','你好','再见','请问','什么','名字','多少','多少钱','一点','一点儿','东西','房间','桌子','椅子','杯子','窗户','打开','时间','非常','觉得','知道','可以','没有','这个','那个','一个','一杯','一碗','一件','一只','一辆','一家','一把','一张','一支','一部','这本','这件','这碗','这个','这张','这只','很多','我的','你的','他的','她的','我们的','很好','很忙','很热','很累','很甜','很大','很帅','很干净','很明亮','很舒服','很友好','很有用','很有意思','太贵了','来晚了','吃饭','做饭','看书','写报告','买东西','上班','起飞','按时','吃药']);
+          if (typeof ZH_TOPICS !== 'undefined') {
+            ZH_TOPICS.forEach(t => (t.words || []).forEach(x => { if (x.hanzi && x.hanzi.length >= 2) dict.add(x.hanzi); }));
+          }
+          const tokens = [];
+          let i = 0;
+          while (i < str.length) {
+            let matched = '';
+            for (let len = Math.min(4, str.length - i); len >= 2; len--) {
+              const sub = str.slice(i, i + len);
+              if (dict.has(sub)) { matched = sub; break; }
+            }
+            if (matched) { tokens.push(matched); i += matched.length; }
+            else { tokens.push(str[i]); i += 1; }
+          }
+          return tokens;
+        };
+        const usable = shuffled.filter(w => isZh ? (w.ex.length >= 4 && w.ex.length <= 12) : (w.ex.split(/\s+/).length >= 4 && w.ex.split(/\s+/).length <= 8));
         return usable.slice(0, 5).map(w => {
-          const cleanEx = w.ex.replace(/[.!?。！？]/g, '').trim();
-          const tokens = isZh ? [...cleanEx] : cleanEx.split(/\s+/);
-          const scrambled = [...tokens].sort(() => Math.random() - 0.5);
-          return { target: cleanEx, tokens, scrambled, vi: w.exVi || w.vi, speak: w.ex };
+          const cleanEx = w.ex.replace(/[.,!?，。！？、；：]/g, '').trim();
+          const tokens = isZh ? tokenizeZhSentence(cleanEx) : cleanEx.split(/\s+/);
+          const scrambled = shuffleArray(tokens);
+          return { target: cleanEx, tokens, scrambled, vi: w.exVi || w.vi, sub: w.exSub || '', speak: w.ex };
         });
       }
 
@@ -3587,8 +3689,8 @@
                 <div class="text-xs text-slate-600">Gợi ý nghĩa: <strong>${item.vi}</strong> (${item.sub})</div>
               </div>
               <div class="flex items-center gap-2">
-                <input type="text" id="ex-fill-input" value="${(ui.exFillInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán cần điền...' : 'Gõ từ tiếng Anh cần điền...'}" class="flex-1 px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-amber-500 text-sm font-bold outline-none" />
-                <button type="button" id="ex-fill-check-btn" class="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shrink-0">Kiểm tra</button>
+                <input type="text" id="ex-fill-input" ${ui.exFillChecked !== null ? 'disabled' : ''} value="${(ui.exFillInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán cần điền...' : 'Gõ từ tiếng Anh cần điền...'}" class="flex-1 px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-amber-500 text-sm font-bold outline-none disabled:opacity-70" />
+                <button type="button" id="ex-fill-check-btn" ${ui.exFillChecked !== null ? 'disabled' : ''} class="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs sm:text-sm font-bold shrink-0">Kiểm tra</button>
               </div>
               ${ui.exFillChecked !== null ? `
                 <div class="p-4 rounded-2xl border ${ui.exFillChecked ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'} text-xs sm:text-sm space-y-1">
@@ -3608,12 +3710,13 @@
                   <button type="button" ${speakAttrFor(item.speak)} class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-indigo-600 flex items-center gap-1"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Nghe gợi ý</button>
                 </div>
                 <div class="text-sm font-bold text-slate-700">Nghĩa tiếng Việt: “${item.vi}”</div>
+                ${isZh && item.sub ? `<div class="text-xs font-mono text-rose-600">Gợi ý Pinyin: ${escapeHtmlSafe(item.sub)}</div>` : ''}
               </div>
 
               <!-- Built Answer Box -->
               <div class="min-h-[56px] p-3.5 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/30 flex flex-wrap gap-2 items-center">
                 ${(ui.exOrderPicked || []).length ? ui.exOrderPicked.map((tokIdx, pos) => `
-                  <button type="button" data-ex-order-remove="${pos}" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-sm font-bold shadow-2xs">${item.scrambled[tokIdx]}</button>
+                  <button type="button" data-ex-order-remove="${pos}" ${ui.exOrderChecked !== null ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-sm font-bold shadow-2xs">${item.scrambled[tokIdx]}</button>
                 `).join('') : `<span class="text-xs text-slate-400">Bấm các mảnh từ bên dưới theo đúng thứ tự...</span>`}
               </div>
 
@@ -3621,13 +3724,13 @@
               <div class="flex flex-wrap gap-2">
                 ${item.scrambled.map((tok, i) => {
                   const used = (ui.exOrderPicked || []).includes(i);
-                  return `<button type="button" data-ex-order-add="${i}" ${used ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl border text-sm font-bold transition-all ${used ? 'bg-slate-100 border-slate-200 text-slate-300' : 'bg-white hover:bg-emerald-50 border-slate-300 text-slate-900 shadow-2xs'}">${tok}</button>`;
+                  return `<button type="button" data-ex-order-add="${i}" ${used || ui.exOrderChecked !== null ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl border text-sm font-bold transition-all ${used ? 'bg-slate-100 border-slate-200 text-slate-300' : 'bg-white hover:bg-emerald-50 border-slate-300 text-slate-900 shadow-2xs'}">${tok}</button>`;
                 }).join('')}
               </div>
 
               <div class="flex items-center justify-between gap-2">
-                <button type="button" id="ex-order-clear-btn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Xếp lại</button>
-                <button type="button" id="ex-order-check-btn" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold">Kiểm tra câu</button>
+                <button type="button" id="ex-order-clear-btn" ${ui.exOrderChecked !== null ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 text-xs font-bold">Xếp lại</button>
+                <button type="button" id="ex-order-check-btn" ${ui.exOrderChecked !== null ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs sm:text-sm font-bold">Kiểm tra câu</button>
               </div>
 
               ${ui.exOrderChecked !== null ? `
@@ -4720,7 +4823,7 @@
         <div class="aio-coral-banner rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
           <div>
             <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Trang chủ &amp; Tiến độ.</h1>
-            <p class="text-xs sm:text-sm font-medium text-slate-700 mt-1">Kế hoạch học song ngữ <strong>Tiếng Anh &amp; Tiếng Trung</strong> mỗi ngày dành riêng cho ${displayName}.</p>
+            <p class="text-xs sm:text-sm font-medium text-slate-700 mt-1">Kế hoạch học song ngữ <strong>Tiếng Anh &amp; Tiếng Trung</strong> mỗi ngày dành riêng cho ${escapeHtmlSafe(displayName)}.</p>
           </div>
           <div class="flex items-center gap-2">
             <button type="button" data-main-nav="typing" class="px-4 py-2.5 rounded-2xl bg-white hover:bg-rose-50 border border-rose-200 text-slate-900 text-xs sm:text-sm font-extrabold shadow-xs">Gõ câu ngay →</button>
@@ -4794,11 +4897,11 @@
             <div class="bg-white rounded-3xl border border-[#E6DEC9] p-5 space-y-4 shadow-2xs">
               <div class="flex items-center gap-3.5">
                 ${userAvatar
-                  ? `<img src="${userAvatar}" alt="${displayName}" class="w-14 h-14 rounded-2xl object-cover border-2 border-amber-200" />`
-                  : `<div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-800 font-extrabold text-xl flex items-center justify-center">${displayName.charAt(0).toUpperCase()}</div>`
+                  ? `<img src="${escapeHtmlSafe(userAvatar)}" alt="${escapeHtmlSafe(displayName)}" class="w-14 h-14 rounded-2xl object-cover border-2 border-amber-200" />`
+                  : `<div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-800 font-extrabold text-xl flex items-center justify-center">${escapeHtmlSafe(displayName.charAt(0).toUpperCase())}</div>`
                 }
                 <div class="min-w-0 flex-1">
-                  <div class="font-extrabold text-base text-slate-900 truncate">${displayName}</div>
+                  <div class="font-extrabold text-base text-slate-900 truncate">${escapeHtmlSafe(displayName)}</div>
                   <div class="text-xs font-semibold text-slate-500">Cấp ${levelNum} · Còn ${100 - nextLvPct} XP lên Cấp ${levelNum + 1}</div>
                   <div class="h-2 rounded-full bg-slate-100 overflow-hidden mt-2">
                     <div class="h-full bg-indigo-600 rounded-full" style="width:${nextLvPct}%"></div>
@@ -5740,13 +5843,18 @@
       return { life, work, all: [...life, ...work] };
     }
 
-    function renderLiveTypingTokens(target, typed, isZh) {
+    function renderLiveTypingTokens(target, typed, isZh, mode) {
       if (isZh) {
-        const chars = [...target];
+        const stripPunct = s => String(s || '').replace(/[\s.,!?;:，。！？、；：“”‘’'"（）()]/g, '');
+        const cleanTarget = stripPunct(target);
+        const cleanTyped = [...stripPunct(typed)];
+        const chars = [...cleanTarget];
         return chars.map((ch, i) => {
-          if (i >= typed.length) return `<span class="text-slate-400">${ch}</span>`;
-          const ok = typed[i] === ch;
-          return `<span class="${ok ? 'text-emerald-600 bg-emerald-50 rounded px-0.5' : 'text-rose-600 bg-rose-50 rounded px-0.5 underline'}">${ch}</span>`;
+          if (i >= cleanTyped.length) {
+            return `<span class="px-1 py-0.5 rounded bg-slate-100 text-slate-400 text-sm font-bold">${mode === 'hint' ? escapeHtmlSafe(ch) : '•'}</span>`;
+          }
+          const ok = cleanTyped[i] === ch;
+          return `<span class="${ok ? 'text-emerald-700 bg-emerald-100 rounded px-1 py-0.5 font-bold' : 'text-rose-700 bg-rose-100 rounded px-1 py-0.5 underline font-bold'}">${escapeHtmlSafe(ok ? ch : cleanTyped[i])}</span>`;
         }).join('');
       }
       const tWords = target.split(/\s+/);
@@ -5754,10 +5862,13 @@
       const clean = (w) => w.toLowerCase().replace(/[^a-z0-9']/g, '');
       return tWords.map((w, i) => {
         if (i >= uWords.length) {
-          return `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-sm font-semibold">${'•'.repeat(Math.min(6, w.length))}</span>`;
+          const masked = mode === 'hint'
+            ? escapeHtmlSafe(w[0] || '') + '•'.repeat(Math.max(1, Math.min(5, w.length - 1)))
+            : '•'.repeat(Math.min(6, w.length));
+          return `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-sm font-semibold">${masked}</span>`;
         }
         const ok = clean(uWords[i]) === clean(w);
-        return `<span class="px-1.5 py-0.5 rounded-md text-sm font-bold ${ok ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${ok ? w : uWords[i]}</span>`;
+        return `<span class="px-1.5 py-0.5 rounded-md text-sm font-bold ${ok ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${escapeHtmlSafe(ok ? w : uWords[i])}</span>`;
       }).join(' ');
     }
 
@@ -5775,9 +5886,10 @@
         ui.typingSentenceIdx = idx;
         const sent = topic.sentences[idx];
         const typed = ui.typingInput || '';
+        const tMode = ui.typingMode || (isZh ? 'hint' : 'meaning'); // 'meaning' | 'hint' | 'dictation'
         const speakAttr = isZh
-          ? `data-speak-zh="${sent.target.replace(/"/g, '&quot;')}"`
-          : `data-speak="${sent.target.replace(/"/g, '&quot;')}"`;
+          ? `data-speak-zh="${escapeHtmlSafe(sent.target)}"`
+          : `data-speak="${escapeHtmlSafe(sent.target)}"`;
 
         el.innerHTML = `
           <div class="bg-white rounded-3xl border border-[#E6DEC9] shadow-xs p-5 sm:p-7 space-y-5 max-w-3xl mx-auto">
@@ -5785,31 +5897,36 @@
               <button type="button" id="typing-back-btn" class="px-3 py-1.5 rounded-xl bg-[#F6F2E9] hover:bg-[#ECE5D5] text-slate-700 text-xs font-bold flex items-center gap-1.5">
                 <i data-lucide="arrow-left" class="w-4 h-4"></i> Quay lại danh sách
               </button>
-              <div class="text-xs font-extrabold text-slate-600">${topic.icon} ${topic.title} · Câu ${idx + 1}/${topic.sentences.length}</div>
-              <span class="px-2.5 py-1 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/70 text-[11px] font-bold">🎧 Nghe + Việt</span>
+              <div class="text-xs font-extrabold text-slate-600">${topic.icon} ${escapeHtmlSafe(topic.title)} · Câu ${idx + 1}/${topic.sentences.length}</div>
+              <div class="bg-slate-100 p-0.5 rounded-xl inline-flex flex-wrap gap-0.5 text-[11px] font-bold">
+                <button type="button" data-typing-mode="meaning" class="px-2.5 py-1 rounded-lg ${tMode === 'meaning' ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-600'}">🎧 Nghe + Việt</button>
+                <button type="button" data-typing-mode="hint" class="px-2.5 py-1 rounded-lg ${tMode === 'hint' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600'}">${isZh ? '👀 Hiện Pinyin & chữ' : '👀 Gợi ý chữ đầu'}</button>
+                <button type="button" data-typing-mode="dictation" class="px-2.5 py-1 rounded-lg ${tMode === 'dictation' ? 'bg-white text-rose-700 shadow-2xs' : 'text-slate-600'}">🔥 Nghe chép</button>
+              </div>
             </div>
 
-            <div class="p-5 rounded-2xl aio-grid-paper border border-[#E5DEC9] space-y-3 text-center">
+            <div class="p-5 rounded-2xl aio-grid-paper border border-[#E5DEC9] space-y-2.5 text-center">
               <div class="flex items-center justify-center gap-2">
                 <button type="button" ${speakAttr} class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs">
                   <i data-lucide="volume-2" class="w-4 h-4"></i> Nghe câu mẫu
                 </button>
-                ${isZh ? `<button type="button" data-speak-zh-slow="${sent.target.replace(/"/g, '&quot;')}" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">Đọc chậm</button>` : ''}
+                ${isZh ? `<button type="button" data-speak-zh-slow="${escapeHtmlSafe(sent.target)}" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">Đọc chậm</button>` : `<button type="button" data-speak-slow="${escapeHtmlSafe(sent.target)}" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">Đọc chậm</button>`}
               </div>
 
-              <div class="text-sm font-semibold text-slate-600">Nghĩa: “${sent.vi}”</div>
+              ${tMode !== 'dictation' ? `<div class="text-sm font-semibold text-slate-700">Nghĩa: “${escapeHtmlSafe(sent.vi)}”</div>` : `<div class="text-xs font-semibold text-slate-500">Chế độ thử thách nghe chép — bấm Nghe câu mẫu rồi gõ lại.</div>`}
+              ${isZh && sent.sub && tMode !== 'dictation' ? `<div class="text-xs font-mono font-bold text-rose-600">Pinyin: ${escapeHtmlSafe(sent.sub)}</div>` : ''}
             </div>
 
             <!-- Live Word-by-Word Grading Display -->
             <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Chấm từng từ khi gõ:</div>
+              <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Chấm từng ${isZh ? 'chữ (tự bỏ qua dấu câu)' : 'từ'} khi gõ:</div>
               <div id="typing-live-feedback" class="flex flex-wrap gap-1.5 min-h-[28px] items-center">
-                ${renderLiveTypingTokens(sent.target, typed, isZh)}
+                ${renderLiveTypingTokens(sent.target, typed, isZh, tMode)}
               </div>
             </div>
 
             <div class="space-y-2.5">
-              <input type="text" id="typing-sentence-input" autocomplete="off" value="${typed.replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ lại câu chữ Hán...' : 'Gõ lại câu tiếng Anh tại đây...'}" class="w-full px-4 py-3.5 rounded-2xl border-2 border-sky-200 focus:border-sky-500 bg-white text-base font-semibold outline-none" />
+              <input type="text" id="typing-sentence-input" autocomplete="off" value="${escapeHtmlSafe(typed)}" placeholder="${isZh ? 'Gõ lại câu chữ Hán (không cần gõ dấu câu)...' : 'Gõ lại câu tiếng Anh tại đây...'}" class="w-full px-4 py-3.5 rounded-2xl border-2 border-sky-200 focus:border-sky-500 bg-white text-base font-semibold outline-none" />
               <div class="flex items-center justify-between gap-2">
                 <button type="button" id="typing-reveal-btn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Hiện đáp án</button>
                 <div class="flex items-center gap-2">
@@ -5866,8 +5983,10 @@
             Lộ trình đề xuất (${isZh ? 'Tiếng Trung HSK' : 'Tiếng Anh CEFR'}).
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-${levels.length} gap-3">
-            ${levels.map((lv, i) => `
-              <button type="button" data-start-typing-topic="${all[Math.min(i * 2, all.length - 1)]?.id || ''}" class="text-left p-4 rounded-2xl bg-white border transition-all ${lv.active ? 'border-sky-400 ring-2 ring-sky-100 shadow-xs' : 'border-[#E6DEC9] hover:border-sky-300'}">
+            ${levels.map((lv, i) => {
+              const targetTopic = all.find(t => t.level === lv.code) || all[Math.min(i * Math.max(1, Math.floor(all.length / levels.length)), all.length - 1)];
+              return `
+              <button type="button" data-start-typing-topic="${targetTopic?.id || ''}" class="text-left p-4 rounded-2xl bg-white border transition-all ${lv.active ? 'border-sky-400 ring-2 ring-sky-100 shadow-xs' : 'border-[#E6DEC9] hover:border-sky-300'}">
                 <div class="flex items-center justify-between gap-2 mb-3">
                   <span class="px-2.5 py-1 rounded-full text-xs font-extrabold ${lv.active ? (isZh ? 'bg-rose-600 text-white' : 'bg-sky-600 text-white') : 'bg-sky-100 text-sky-800'}">${lv.code}</span>
                   <div class="flex-1 border-t-2 border-dashed border-sky-200 mx-1"></div>
@@ -5875,8 +5994,8 @@
                 </div>
                 <div class="font-extrabold text-sm text-slate-900">${lv.title}</div>
                 <div class="text-xs text-slate-500 mt-0.5">${lv.sub}</div>
-              </button>
-            `).join('')}
+              </button>`;
+            }).join('')}
           </div>
         </div>
 
@@ -7136,7 +7255,7 @@
 
       const mainNav = e.target.closest('[data-main-nav]');
       if (mainNav) { showMainPage(mainNav.dataset.mainNav); return; }
-      if (e.target.closest('#brand-home-btn')) { switchTrack('vocab'); return; }
+      if (e.target.closest('#brand-home-btn')) { showMainPage('home'); return; }
 
       const trackBtn = e.target.closest('[data-track]');
       if (trackBtn) { switchTrack(trackBtn.dataset.track); return; }
@@ -7195,7 +7314,7 @@
       if (e.target.closest('#remove-custom-avatar-btn')) {
         if (state.profile) state.profile.customAvatar = '';
         saveState();
-        syncHeaderStats();
+        updateHeader();
         renderAuthPanel();
         showToast('Đã xóa ảnh riêng.');
         return;
@@ -7205,7 +7324,7 @@
         if (!state.profile) state.profile = { name: '', email: '', customAvatar: '' };
         state.profile.name = inp ? inp.value.trim() : '';
         saveState();
-        syncHeaderStats();
+        updateHeader();
         renderAuthPanel();
         showToast('Đã lưu tên hiển thị!');
         return;
@@ -7233,9 +7352,14 @@
       if (e.target.closest('#confirm-reset-btn')) {
         state = JSON.parse(JSON.stringify(DEFAULT_STATE));
         ui.grammarAnswers = {}; ui.session = null; setZenMode(false);
+        try {
+          localStorage.removeItem('engstart_practice_lab_v1');
+          localStorage.removeItem('engstart_video_v36');
+          localStorage.removeItem('engstart_dictionary_recent_v32');
+        } catch (err) {}
         saveState();
         const m = document.getElementById('reset-modal'); if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
-        showMainPage('roadmap');
+        showMainPage('home');
         showToast('Đã đặt lại toàn bộ tiến độ.');
         return;
       }
@@ -7456,6 +7580,7 @@
       if (exLangBtn) {
         initExerciseSession(exLangBtn.dataset.exLang, ui.exMode || 'mcq');
         renderExercisesPage();
+        updateHeader();
         return;
       }
       const exModeBtn = e.target.closest('[data-ex-mode]');
@@ -7482,6 +7607,7 @@
         return;
       }
       if (e.target.closest('#ex-fill-check-btn')) {
+        if (ui.exFillChecked !== null) return;
         const inp = document.getElementById('ex-fill-input');
         const val = (inp ? inp.value : '').trim();
         ui.exFillInput = val;
@@ -7496,7 +7622,7 @@
         return;
       }
       const exOrdAdd = e.target.closest('[data-ex-order-add]');
-      if (exOrdAdd) {
+      if (exOrdAdd && ui.exOrderChecked === null) {
         const i = parseInt(exOrdAdd.dataset.exOrderAdd, 10);
         if (!ui.exOrderPicked) ui.exOrderPicked = [];
         if (!ui.exOrderPicked.includes(i)) ui.exOrderPicked.push(i);
@@ -7504,19 +7630,20 @@
         return;
       }
       const exOrdRem = e.target.closest('[data-ex-order-remove]');
-      if (exOrdRem) {
+      if (exOrdRem && ui.exOrderChecked === null) {
         const pos = parseInt(exOrdRem.dataset.exOrderRemove, 10);
         if (ui.exOrderPicked) ui.exOrderPicked.splice(pos, 1);
         renderExercisesPage();
         return;
       }
-      if (e.target.closest('#ex-order-clear-btn')) {
+      if (e.target.closest('#ex-order-clear-btn') && ui.exOrderChecked === null) {
         ui.exOrderPicked = [];
         ui.exOrderChecked = null;
         renderExercisesPage();
         return;
       }
       if (e.target.closest('#ex-order-check-btn')) {
+        if (ui.exOrderChecked !== null) return;
         const cur = ui.exItems[ui.exIdx || 0];
         const isZh = (ui.exLang || 'en') === 'zh';
         const built = (ui.exOrderPicked || []).map(i => cur.scrambled[i]).join(isZh ? '' : ' ');
@@ -7558,6 +7685,7 @@
         ui.aioGrammarGroup = 'all';
         ui.aioGrammarSelected = `${ui.aioGrammarLang}-1-0`;
         renderAioGrammarPage();
+        updateHeader();
         return;
       }
       const gramQuizBtn = e.target.closest('[data-aio-gram-quiz]');
@@ -7708,6 +7836,7 @@
         stopIpaAudio(); stopIpaPracticeRecording();
         ui.pronLang = pronLangBtn.dataset.pronLang;
         renderAioPronunciationPage();
+        updateHeader();
         return;
       }
       // AIO Sentence Typing ("Học qua gõ câu") actions
@@ -7798,6 +7927,7 @@
         ui.oqTransResult = null;
         ui.oqDashActive = false;
         if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage();
+        updateHeader();
         return;
       }
       if (e.target.closest('#oq-trans-next-btn')) {
@@ -7872,6 +8002,7 @@
         return;
       }
       if (e.target.closest('#oq-read-check-blank')) {
+        if (ui.oqReadBlankOk === true) return;
         const inp = document.getElementById('oq-read-blank-input');
         const val = inp ? inp.value.trim() : '';
         ui.oqReadBlank = val;
@@ -7920,6 +8051,7 @@
       }
       const oqReadPick = e.target.closest('[data-oq-read-pick]');
       if (oqReadPick) {
+        if (ui.oqReadQuizPicked !== null && ui.oqReadQuizPicked !== undefined) return;
         const idx = parseInt(oqReadPick.dataset.oqReadPick, 10);
         ui.oqReadQuizPicked = idx;
         const p = OQ_READING_PASSAGES[ui.oqReadIdx || 0];
@@ -8327,6 +8459,7 @@
         const list = getActiveAiScenarios();
         initAiChatForScenario(list[0].id);
         renderAiTutorPage();
+        updateHeader();
         if (ui.aiAutoSpeak) {
           if (ui.aiLang === 'zh') speakChinese(list[0].greetingZh);
           else speakText(list[0].greetingEn);
@@ -8391,7 +8524,7 @@
       if (e.target.closest('#bank-prev-page')) { ui.bankPage = Math.max(1, (ui.bankPage || 1) - 1); renderBankPage(); return; }
       if (e.target.closest('#bank-next-page')) { ui.bankPage = (ui.bankPage || 1) + 1; renderBankPage(); return; }
       const bankLangBtn = e.target.closest('[data-bank-lang]');
-      if (bankLangBtn) { ui.bankLang = bankLangBtn.dataset.bankLang; ui.bankDay = 1; ui.bankPage = 1; ui.bankFilter = 'all'; ui.bankSearch = ''; renderBankPage(); return; }
+      if (bankLangBtn) { ui.bankLang = bankLangBtn.dataset.bankLang; ui.bankDay = 1; ui.bankPage = 1; ui.bankFilter = 'all'; ui.bankSearch = ''; renderBankPage(); updateHeader(); return; }
       const bankToggle = e.target.closest('[data-bank-toggle]');
       if (bankToggle) {
         const id = bankToggle.dataset.bankToggle;
@@ -8467,13 +8600,16 @@
     // Inputs & File Import
     document.addEventListener('input', (e) => {
       if (e.target.id === 'typing-sentence-input') {
+        playTypingTick();
         ui.typingInput = e.target.value;
         const { all } = getTypingTopics(ui.typingLang || 'en');
         const tp = all.find(t => t.id === ui.typingActiveTopicId);
         const box = document.getElementById('typing-live-feedback');
         if (tp && box) {
+          const isZh = ui.typingLang === 'zh';
           const sent = tp.sentences[ui.typingSentenceIdx || 0];
-          box.innerHTML = renderLiveTypingTokens(sent.target, ui.typingInput, ui.typingLang === 'zh');
+          const tMode = ui.typingMode || (isZh ? 'hint' : 'meaning');
+          box.innerHTML = renderLiveTypingTokens(sent.target, ui.typingInput, isZh, tMode);
         }
         return;
       }

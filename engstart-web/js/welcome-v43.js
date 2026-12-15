@@ -21,8 +21,11 @@
   const body=$('nt-demo-body'), next=$('nt-demo-next'), progress=$('nt-demo-progress');
   const node=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;};
   const button=(cls,txt,handler)=>{const b=node('button',cls,txt);b.type='button';b.addEventListener('click',handler);return b;};
-  let demoUtterance=null;
-  function stopDemoAudio(){if(demoUtterance&&window.speechSynthesis){window.speechSynthesis.cancel();demoUtterance=null;}}
+  let demoUtterance=null, demoAudioEl=null;
+  function stopDemoAudio(){
+    if(demoAudioEl){try{demoAudioEl.pause();demoAudioEl=null;}catch{}}
+    if(demoUtterance&&window.speechSynthesis){window.speechSynthesis.cancel();demoUtterance=null;}
+  }
   function resetDemo(lang){stopDemoAudio();language=lang;step=0;solved=false;misses=0;complete=false;root.querySelectorAll('[data-nt-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ntLang===lang)));renderDemo();}
   function renderDemo(){
     body.replaceChildren();
@@ -39,17 +42,44 @@
     const q=samples[language][step];
     const question=node('h3','nt-demo-question',q.question);question.lang=language==='en'?'en':'zh-CN';
     body.append(node('p','nt-demo-kicker',q.kind),question,node('p','nt-demo-hint',q.hint));
+    const audioNote=node('div','nt-sample-audio-note','');audioNote.setAttribute('role','status');audioNote.setAttribute('aria-live','polite');
     const audio=button('nt-sample-audio','🔊 Nghe mẫu',()=>{
-      if(!window.speechSynthesis||typeof SpeechSynthesisUtterance==='undefined'){feedback.textContent='Thiết bị chưa hỗ trợ giọng đọc. Bạn vẫn có thể làm bài.';return;}
-      const voices=window.speechSynthesis.getVoices();const lang=language==='en'?'en':'zh';const voice=voices.find(v=>v.lang.toLowerCase().startsWith(lang));
-      if(!voice){feedback.textContent='Chưa có giọng đọc phù hợp trên thiết bị. Bạn vẫn có thể làm bài.';return;}
-      stopDemoAudio();demoUtterance=new SpeechSynthesisUtterance(q.spoken);demoUtterance.voice=voice;demoUtterance.lang=voice.lang;demoUtterance.rate=.9;demoUtterance.onerror=()=>{feedback.textContent='Không phát được giọng mẫu. Hãy thử lại.';demoUtterance=null;};demoUtterance.onend=()=>{demoUtterance=null;};window.speechSynthesis.speak(demoUtterance);
+      stopDemoAudio();
+      audioNote.textContent='';
+      const locale=language==='en'?'en-GB':'zh-CN';
+      const tryBrowser=()=>{
+        if(!window.speechSynthesis||typeof SpeechSynthesisUtterance==='undefined'){audioNote.textContent='Thiết bị chưa hỗ trợ giọng đọc. Bạn vẫn có thể làm bài.';return;}
+        const voices=window.speechSynthesis.getVoices()||[];
+        const prefix=language==='en'?'en':'zh';
+        const voice=voices.find(v=>v.lang.toLowerCase().startsWith(prefix));
+        if(!voice){audioNote.textContent='Thiết bị chưa cài giọng đọc này. Khi triển khai có API /api/tts âm thanh sẽ phát tự động.';return;}
+        demoUtterance=new SpeechSynthesisUtterance(q.spoken);demoUtterance.voice=voice;demoUtterance.lang=voice.lang;demoUtterance.rate=.9;
+        demoUtterance.onerror=()=>{audioNote.textContent='Không phát được giọng mẫu. Hãy thử lại.';demoUtterance=null;};
+        demoUtterance.onend=()=>{demoUtterance=null;};
+        window.speechSynthesis.speak(demoUtterance);
+      };
+      const tryBackup=()=>{
+        if(language==='zh'){
+          const yd=new Audio('https://dict.youdao.com/dictvoice?audio='+encodeURIComponent(q.spoken)+'&le=zh');
+          demoAudioEl=yd;
+          yd.play().catch(()=>tryBrowser());
+        }else{
+          tryBrowser();
+        }
+      };
+      if(/^https?:$/.test(window.location.protocol)){
+        const a=new Audio('/api/tts?lang='+encodeURIComponent(locale)+'&text='+encodeURIComponent(q.spoken));
+        demoAudioEl=a;
+        a.play().catch(()=>tryBackup());
+      }else{
+        tryBackup();
+      }
     });
     // No full-answer audio until the learner has answered the current question.
-    audio.hidden=true;body.append(audio);
+    audio.hidden=true;audioNote.hidden=true;body.append(audio,audioNote);
     const options=node('div','nt-options');options.setAttribute('role','group');options.setAttribute('aria-label','Chọn đáp án');
     const feedback=node('div','nt-feedback','Chọn một đáp án để kiểm tra.');feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
-    q.options.forEach((opt,i)=>{const b=button('nt-option',opt,()=>{if(solved)return;options.querySelectorAll('button').forEach(x=>x.classList.remove('is-wrong'));if(i!==q.correct){misses++;b.classList.add('is-wrong');feedback.className='nt-feedback bad';feedback.textContent='Chưa đúng, thử một đáp án khác nhé.';return;}solved=true;b.classList.add('is-correct');options.querySelectorAll('button').forEach(x=>x.disabled=true);feedback.className='nt-feedback good';feedback.textContent='✓ '+q.explain;audio.hidden=false;next.disabled=false;progress.setAttribute('aria-valuenow',String(step+1));progress.firstElementChild.style.width=`${(step+1)/total*100}%`;next.focus();});options.append(b);});
+    q.options.forEach((opt,i)=>{const b=button('nt-option',opt,()=>{if(solved)return;options.querySelectorAll('button').forEach(x=>x.classList.remove('is-wrong'));if(i!==q.correct){misses++;b.classList.add('is-wrong');feedback.className='nt-feedback bad';feedback.textContent='Chưa đúng, thử một đáp án khác nhé.';return;}solved=true;b.classList.add('is-correct');options.querySelectorAll('button').forEach(x=>x.disabled=true);feedback.className='nt-feedback good';feedback.textContent='✓ '+q.explain;audio.hidden=false;audioNote.hidden=false;next.disabled=false;progress.setAttribute('aria-valuenow',String(step+1));progress.firstElementChild.style.width=`${(step+1)/total*100}%`;next.focus();});options.append(b);});
     body.append(options,feedback);
   }
   next.addEventListener('click',()=>{if(!solved||complete)return;stopDemoAudio();if(step===samples[language].length-1){complete=true;renderDemo();body.querySelector('button')?.focus();}else{step++;solved=false;renderDemo();body.querySelector('button:not([hidden])')?.focus();}});

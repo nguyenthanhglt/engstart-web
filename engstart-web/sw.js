@@ -1,5 +1,5 @@
-/* EngStart PWA Service Worker v50 — Safe network-first so updates always apply immediately */
-const CACHE_NAME = 'nt-engstart-pwa-v50';
+/* EngStart PWA Service Worker v52 — Safe network-first so updates always apply immediately */
+const CACHE_NAME = 'nt-engstart-pwa-v52';
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -34,6 +34,6 @@ self.addEventListener('fetch', event => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req).then(cached => cached || new Response('Offline', { status: 503, statusText: 'Offline' })))
   );
 });

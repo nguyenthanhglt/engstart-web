@@ -155,7 +155,8 @@
         if(gotRich)controller.abort();
       }catch(error){if(seq===id&&error?.name!=='AbortError')errors.push(string(error?.message)||'Không kết nối được dịch vụ từ điển.');}
     }
-    try{await Promise.allSettled([request('source'),request('rich')]);}
+    const aiAllowed = !(typeof state !== 'undefined' && state?.settings?.allowAi === false);
+    try{await Promise.allSettled(aiAllowed ? [request('source'),request('rich')] : [request('source')]);}
     finally{clearTimeout(timer);if(seq===id){busy=false;abort=null;if(gotRich)notice='Đã tải bản chi tiết. Nội dung AI cần đối chiếu khi học.';else if(source)notice=(localBase&&selected===localBase?'Đã giữ nội dung học ngoại tuyến; nguồn mở chưa có mục đầy đủ hơn. ':'Đã tải dữ liệu Wiktionary. ')+(errors.length?'Chưa mở rộng đủ bằng AI: '+errors[errors.length-1]:'Một số mục có thể chưa có dữ liệu từ nguồn.')+' Bạn có thể tra lại.';else if(rich)notice='Đã tải một phần nội dung AI; một số mục chưa đầy đủ. Hãy thử tra lại.';else if(old)notice='Giữ lại bản đã lưu. '+(errors[errors.length-1]||'Dịch vụ trực tuyến chưa trả kết quả.');else notice=(errors[errors.length-1]||'Tra cứu quá thời gian hoặc không có mạng.')+' Đang giữ dữ liệu có sẵn; bấm Tra chi tiết lại để thử lại.';redraw();}}
   }
   function search(q,l=lang,auto=true){cancelLookup();stopAudio();lang=['all','en','zh'].includes(l)?l:'all';ctx?.setLang?.(lang);query=string(q,80);notice='';matches=candidates(query);selected=exact(query);if(selected){selected=mergeEntry(selected);remember(selected);languageQueries[selected.lang]=selected.head;}renderView();if(!auto||!query||['curated','zh-study'].includes(selected?.source)||ambiguousPinyin(query))return;

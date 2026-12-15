@@ -443,6 +443,11 @@
     if (inp) inputText = inp.value;
     const clean = inputText.trim();
     if (!clean || loading) return;
+    if (typeof state !== 'undefined' && state?.settings?.allowAi === false) {
+      errorMsg = 'Bạn đang tắt quyền gửi nội dung cho AI trong Cài đặt → Quyền riêng tư. Hãy bật lại để dùng Dịch câu chuẩn bản xứ.';
+      renderTranslator(host);
+      return;
+    }
 
     loading = true;
     errorMsg = '';

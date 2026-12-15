@@ -1,6 +1,7 @@
 /* EngStart v40: recognize timed speech from a public YouTube video via Gemini.
    No synthetic timing, no companion text, no YouTube caption scraping. */
 const WINDOW = 45, LOOKAHEAD = 8;
+const rateLimits = new Map();
 const finite = Number.isFinite;
 const round = n => Math.round(n * 1000) / 1000;
 const offset = n => `${round(n).toFixed(3)}s`;
@@ -27,13 +28,14 @@ function validateResult(data, start, cutoff, clipEnd, total, language) {
 module.exports = async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
   if(req.method!=='POST')return res.status(405).json({error:'Chỉ hỗ trợ POST.'});
+  const ip=String(req.headers?.['x-forwarded-for']||req.socket?.remoteAddress||'local').split(',')[0].trim().slice(0,100),now=Date.now();if(rateLimits.size>1500)rateLimits.clear();const prev=rateLimits.get(ip),rate=prev&&now-prev.at<60000?prev:{at:now,count:0};if(++rate.count>12)return res.status(429).json({error:'Bạn tạo phụ đề hơi nhanh. Hãy chờ một phút rồi tiếp tục.'});rateLimits.set(ip,rate);
   let body;try{body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};}catch{return res.status(400).json({error:'Dữ liệu không hợp lệ.'});}
   const {videoId,start,duration:total,language='auto'}=body;
   if(!/^[\w-]{11}$/.test(videoId||'')||!finite(start)||!finite(total)||start<0||total<=start||total>21600||!['auto','en','zh','vi'].includes(language))return res.status(400).json({error:'Video, thời lượng hoặc ngôn ngữ không hợp lệ (tối đa 6 giờ).'});
   const key=(process.env.GEMINI_API_KEY||'').trim();if(!key)return res.status(503).json({error:'Chưa có GEMINI_API_KEY trên Vercel. Hãy nạp bản chép lời có mốc thời gian hoặc SRT/VTT.'});
   const cutoff=round(Math.min(total,start+WINDOW)),clipEnd=round(Math.min(total,cutoff+LOOKAHEAD));
   const prompt=`Listen to the actual audio of the supplied clipped public video. Do not use the title, topic, or imagined examples. Transcribe only spoken or sung words actually heard, verbatim in its original language (${language==='auto'?'detect English, Mandarin or Vietnamese':language}). Make short natural clause-sized dictation cues, roughly 2-8 seconds; do not break a word, do not add words, do not paraphrase. Time base: numeric seconds RELATIVE TO THE START OF THIS CLIP, zero at the clip start (absolute video time ${round(start)}s). Cover all spoken or sung words whose onset is before relative ${round(cutoff-start)} seconds. You have ${round(clipEnd-start)} seconds of audio, including lookahead, to finish a phrase crossing that cutoff. Do not include a new phrase starting after the cutoff. If a final phrase crosses the cutoff, report its real end using the lookahead. If you cannot hear or time the speech reliably, return an error-shaped object rather than guessing. Set coveredThrough to the relative cutoff, or the last included phrase's end if later. Set silent true ONLY if there were no intelligible spoken or sung words in the requested range. Include actual start and end for each cue (not estimated by evenly splitting text), no overlaps, no music annotations (singing counts as words, not silence). Include Vietnamese translation vi and pinyin ipa for Mandarin when possible; original text must never be replaced by its translation. Return a JSON object only: {"timeBase":"clip-seconds","coveredThrough":number,"silent":boolean,"lines":[{"start":number,"end":number,"text":"actual speech","language":"en or zh or vi","vi":"Vietnamese meaning","ipa":"Pinyin if Mandarin"}]}.`;
-  const configured=(process.env.GEMINI_VIDEO_MODEL||'').trim();const models=configured&&/^[a-zA-Z0-9._-]+$/.test(configured)?[configured]:['gemini-3.6-flash','gemini-3.5-flash','gemini-3-flash-preview'];
+  const configured=(process.env.GEMINI_VIDEO_MODEL||'').trim();const models=configured&&/^[a-zA-Z0-9._-]+$/.test(configured)?[configured]:['gemini-2.5-flash','gemini-flash-latest','gemini-2.0-flash'];
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),42000);
   try{
     for(let i=0;i<models.length;i++){
