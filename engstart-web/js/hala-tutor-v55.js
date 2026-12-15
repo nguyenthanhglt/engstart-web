@@ -531,6 +531,8 @@
 
   // ==================== HALA STATE ====================
   const hala = {
+    mode: 'coach',          // 'coach' (Dạy nói 1-kèm-1 giọng Việt) | 'roleplay' (Đối thoại nhập vai)
+    viVoiceCoach: true,     // Cô Thỏ nói tiếng Việt trực tiếp để giảng & chỉ lỗi sai
     phase: 'idle',          // 'idle' | 'listening' | 'thinking' | 'speaking'
     emotion: 'happy',       // 'happy' | 'excited' | 'thinking' | 'encouraging' | 'surprised'
     handsFree: false,       // Auto-listen right after Rabbit finishes speaking
@@ -538,6 +540,13 @@
     subtitleMode: 'full',   // 'full' | 'target_only' | 'blind'
     rate: 1.0,              // 0.75 | 1.0 | 1.15
     liveInterim: '',        // Live speech-to-text preview while user speaks
+    liveSpeechText: '',     // Current text Hala Rabbit is speaking aloud
+    liveSpeechLang: 'vi',   // 'vi' | 'en' | 'zh'
+    coachLessonId: null,
+    coachStepIdx: 0,
+    coachPassedSteps: {},   // { 'lessonId:stepIdx': true }
+    coachAttempt: null,     // { spoken, pct, tokens, feedbackVi, segments, passed }
+    coachInput: '',
     completedMissions: [],  // Array of achieved mission indices [0, 1, 2]
     callStartedAt: Date.now(),
     callRewarded: false,
@@ -550,6 +559,28 @@
     timerInterval: null,
     keyPhrases: []          // Collected golden phrases during call
   };
+
+  function getCoachLessons(lang) {
+    const bank = (typeof window !== 'undefined' && window.HALA_COACH_LESSONS) || { en: [], zh: [] };
+    return bank[lang || getLang()] || bank.en || [];
+  }
+
+  function getCurrentCoachLesson() {
+    const list = getCoachLessons();
+    if (!list.length) return null;
+    const found = list.find(l => l.id === hala.coachLessonId);
+    if (found) return found;
+    hala.coachLessonId = list[0].id;
+    hala.coachStepIdx = 0;
+    return list[0];
+  }
+
+  function getCurrentCoachStep() {
+    const lesson = getCurrentCoachLesson();
+    if (!lesson || !lesson.steps || !lesson.steps.length) return null;
+    if (hala.coachStepIdx < 0 || hala.coachStepIdx >= lesson.steps.length) hala.coachStepIdx = 0;
+    return lesson.steps[hala.coachStepIdx];
+  }
 
   function getLang() {
     return (typeof ui !== 'undefined' && ui.aiLang === 'zh') ? 'zh' : 'en';
@@ -892,9 +923,25 @@
     }
   }
 
-  function speakHalaLine(text, isZh, customRate, triggerAutoListen) {
-    const clean = String(text || '').trim();
-    if (!clean) {
+  function updateLiveRibbonDom() {
+    const boxes = document.querySelectorAll('.hala-speech-ribbon-text');
+    const tags = document.querySelectorAll('.hala-speech-ribbon-tag');
+    const isZh = getLang() === 'zh';
+    boxes.forEach(b => { b.textContent = hala.liveSpeechText || ''; });
+    tags.forEach(t => {
+      if (hala.liveSpeechLang === 'vi') {
+        t.className = 'hala-speech-ribbon-tag hala-speech-tag is-vi';
+        t.textContent = '🇻🇳 Cô Thỏ đang nói tiếng Việt';
+      } else {
+        t.className = 'hala-speech-ribbon-tag hala-speech-tag is-target';
+        t.textContent = isZh ? '🇨🇳 Mẫu tiếng Trung' : '🇬🇧 Mẫu tiếng Anh';
+      }
+    });
+  }
+
+  function speakHalaSequence(segments, triggerAutoListen) {
+    const cleanSegs = (Array.isArray(segments) ? segments : []).filter(s => s && String(s.text || '').trim());
+    if (!cleanSegs.length) {
       hala.phase = 'idle';
       renderHalaTutor();
       return;
@@ -902,9 +949,10 @@
     clearAutoListen();
     if (typeof stopAllSpeech === 'function') stopAllSpeech();
     hala.phase = 'speaking';
+    hala.liveSpeechText = cleanSegs[0].text;
+    hala.liveSpeechLang = cleanSegs[0].lang || 'vi';
     renderHalaTutor();
 
-    const rate = typeof customRate === 'number' ? customRate : hala.rate;
     const onDone = () => {
       if (hala.phase === 'speaking') hala.phase = 'idle';
       renderHalaTutor();
@@ -918,12 +966,252 @@
       }
     };
 
-    if (isZh) {
-      if (typeof speakChinese === 'function') speakChinese(clean, rate, onDone);
-      else onDone();
+    if (typeof speakBilingualSequence === 'function') {
+      speakBilingualSequence(cleanSegs, (seg) => {
+        hala.liveSpeechText = seg.text;
+        hala.liveSpeechLang = seg.lang || 'vi';
+        updateLiveRibbonDom();
+      }, onDone);
     } else {
-      if (typeof speakText === 'function') speakText(clean, rate, undefined, onDone);
-      else onDone();
+      const first = cleanSegs[0];
+      speakHalaLine(first.text, first.lang === 'zh', first.rate || hala.rate, triggerAutoListen);
+    }
+  }
+
+  function speakHalaLine(text, isZh, customRate, triggerAutoListen) {
+    const clean = String(text || '').trim();
+    if (!clean) {
+      hala.phase = 'idle';
+      renderHalaTutor();
+      return;
+    }
+    speakHalaSequence([{ lang: isZh ? 'zh' : 'en', text: clean, rate: typeof customRate === 'number' ? customRate : hala.rate }], triggerAutoListen);
+  }
+
+  // ==================== COACH MODE: GUIDED SPEAKING & WORD-BY-WORD ANALYSIS ====================
+  function expandEnContractions(s) {
+    return String(s || '')
+      .toLowerCase()
+      .replace(/[’']/g, "'")
+      .replace(/\bi'm\b/g, 'i am')
+      .replace(/\bi'd\b/g, 'i would')
+      .replace(/\bi'll\b/g, 'i will')
+      .replace(/\bit's\b/g, 'it is')
+      .replace(/\bthat's\b/g, 'that is')
+      .replace(/\bwhat's\b/g, 'what is')
+      .replace(/\bdon't\b/g, 'do not')
+      .replace(/\bcan't\b/g, 'cannot')
+      .replace(/\byou're\b/g, 'you are')
+      .replace(/\bwe're\b/g, 'we are')
+      .replace(/\b3\b/g, 'three')
+      .replace(/\b4\b/g, 'four')
+      .replace(/\b5\b/g, 'five')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function levenshtein(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        dp[i][j] = a[i - 1] === b[j - 1]
+          ? dp[i - 1][j - 1]
+          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+      }
+    }
+    return dp[m][n];
+  }
+
+  function playCoachStepIntro(autoListen) {
+    const step = getCurrentCoachStep();
+    if (!step) return;
+    const isZh = getLang() === 'zh';
+    hala.emotion = 'happy';
+    if (!hala.viVoiceCoach) {
+      speakHalaLine(step.target, isZh, hala.rate, autoListen);
+      return;
+    }
+    const segs = [
+      { lang: 'vi', text: step.introVi, rate: 1.05, pauseMs: 180 },
+      { lang: isZh ? 'zh' : 'en', text: step.target, rate: hala.rate, pauseMs: 260 },
+      { lang: 'vi', text: step.afterModelVi, rate: 1.05, pauseMs: 100 }
+    ];
+    speakHalaSequence(segs, autoListen);
+  }
+
+  function evaluateCoachAttempt(spoken, speechConfidence) {
+    const lesson = getCurrentCoachLesson();
+    const step = getCurrentCoachStep();
+    if (!lesson || !step) return;
+    const isZh = getLang() === 'zh';
+    const clean = String(spoken || '').trim();
+    if (!clean) return;
+
+    // 1. Check specific Vietnamese-learner trap mistakes first
+    let mistakeHit = null;
+    if (Array.isArray(step.commonMistakes)) {
+      mistakeHit = step.commonMistakes.find(cm => cm.pattern && cm.pattern.test(clean)) || null;
+    }
+
+    // 2. Word-by-word / char-by-char comparison
+    const tokens = [];
+    let scoreSum = 0;
+
+    if (!isZh) {
+      const spokenWords = expandEnContractions(clean).split(' ').filter(Boolean);
+      const rawTokens = step.target.split(/\s+/).filter(Boolean);
+      rawTokens.forEach(raw => {
+        const cleaned = raw.replace(/[^a-zA-Z0-9'’-]/g, '');
+        const expExpanded = expandEnContractions(cleaned).split(' ').filter(Boolean);
+        let status = 'miss';
+        if (expExpanded.length && expExpanded.every(w => spokenWords.includes(w))) {
+          status = 'ok';
+          scoreSum += 1;
+        } else {
+          const core = expExpanded[expExpanded.length - 1] || cleaned.toLowerCase();
+          // Check near match (e.g., missing ending -s/-ed/-t like ice vs iced, look vs looks, thank vs thanks)
+          const nearHit = spokenWords.some(sw => {
+            if (!core || core.length < 3) return false;
+            if (core.startsWith(sw) && core.length - sw.length <= 2 && sw.length >= 3) return true;
+            if (sw.startsWith(core) && sw.length - core.length <= 2) return true;
+            if (core.length >= 4 && levenshtein(core, sw) <= 1) return true;
+            return false;
+          });
+          if (nearHit) {
+            status = 'near';
+            scoreSum += 0.55;
+          }
+        }
+        tokens.push({ display: raw, clean: cleaned.toLowerCase(), status });
+      });
+    } else {
+      const targetChars = step.target.split('');
+      const spokenHanzi = clean.replace(/[^\u4e00-\u9fff]/g, '');
+      let hanziCount = 0;
+      targetChars.forEach(ch => {
+        if (!/[\u4e00-\u9fff]/.test(ch)) {
+          tokens.push({ display: ch, clean: ch, status: 'punct' });
+          return;
+        }
+        hanziCount += 1;
+        const ok = spokenHanzi.includes(ch);
+        if (ok) scoreSum += 1;
+        tokens.push({ display: ch, clean: ch, status: ok ? 'ok' : 'miss' });
+      });
+      if (hanziCount === 0) scoreSum = 1;
+    }
+
+    const activeTokens = tokens.filter(t => t.status !== 'punct');
+    const rawPct = activeTokens.length ? Math.round((scoreSum / activeTokens.length) * 100) : 0;
+    const pct = mistakeHit ? Math.min(rawPct, 74) : rawPct;
+    const passed = pct >= 85 && !mistakeHit;
+
+    // 3. Build warm, natural Vietnamese + Target bilingual voice coaching!
+    const nearTokens = activeTokens.filter(t => t.status === 'near');
+    const missTokens = activeTokens.filter(t => t.status === 'miss');
+    const okCount = activeTokens.filter(t => t.status === 'ok').length;
+    const segments = [];
+    let feedbackVi = '';
+
+    const findFocusTip = (wordClean) => {
+      if (!Array.isArray(step.focusWords)) return '';
+      const f = step.focusWords.find(fw => {
+        const k = String(fw.word || '').toLowerCase();
+        return k && (wordClean === k || wordClean.includes(k) || k.includes(wordClean));
+      });
+      return f ? f.tipVi : '';
+    };
+
+    if (passed) {
+      hala.emotion = 'excited';
+      feedbackVi = `${step.praiseVi} Bạn đạt ${pct}% độ chuẩn xác!`;
+      segments.push({ lang: 'vi', text: `Xuất sắc luôn! Bạn đạt ${pct} phần trăm. ${step.praiseVi}`, rate: 1.06, pauseMs: 180 });
+      const stepKey = `${lesson.id}:${hala.coachStepIdx}`;
+      if (!hala.coachPassedSteps[stepKey]) {
+        hala.coachPassedSteps[stepKey] = true;
+        if (typeof addXp === 'function') addXp(15, `Nói chuẩn bước ${hala.coachStepIdx + 1} (${pct}%) (+15 XP)`);
+        if (window.NT_ENGAGE && window.NT_ENGAGE.recordEvent) window.NT_ENGAGE.recordEvent('quiz_correct', { lang: isZh ? 'zh' : 'en' });
+        if (window.NT_ENGAGE && window.NT_ENGAGE.playCorrectSfx) window.NT_ENGAGE.playCorrectSfx(hala.coachStepIdx + 2);
+        if (typeof confetti === 'function') try { confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } }); } catch (_) {}
+      }
+      if (hala.coachStepIdx + 1 < lesson.steps.length) {
+        segments.push({ lang: 'vi', text: 'Bạn bấm nút Bước tiếp theo để mình học câu mới nha!', rate: 1.05 });
+      } else {
+        segments.push({ lang: 'vi', text: 'Chúc mừng bạn đã hoàn thành trọn vẹn bài dạy nói này rồi đó!', rate: 1.05 });
+      }
+    } else if (mistakeHit) {
+      hala.emotion = 'encouraging';
+      feedbackVi = `${mistakeHit.voiceVi} Câu chuẩn là: “${step.target}”.`;
+      segments.push({ lang: 'vi', text: mistakeHit.voiceVi, rate: 1.05, pauseMs: 180 });
+      segments.push({ lang: 'vi', text: 'Mình đọc chuẩn câu này là:', rate: 1.05, pauseMs: 120 });
+      segments.push({ lang: isZh ? 'zh' : 'en', text: step.target, rate: 0.88, pauseMs: 220 });
+      segments.push({ lang: 'vi', text: 'Bạn bấm Micro thử đọc lại một lần nữa cùng cô nha!', rate: 1.05 });
+    } else if (nearTokens.length > 0) {
+      hala.emotion = 'encouraging';
+      const picks = nearTokens.slice(0, 2);
+      const pickNames = picks.map(p => p.display.replace(/[.,!?]/g, '')).join(', ');
+      const extraTip = findFocusTip(picks[0].clean);
+      feedbackVi = `Gần chuẩn rồi (${pct}%)! Bạn đọc hơi bị thiếu âm đuôi ở chữ: ${pickNames}.${extraTip ? ' Mẹo: ' + extraTip : ' Nhớ bật rõ âm cuối rồi đọc lại nhé!'}`;
+      segments.push({ lang: 'vi', text: `Ồ gần chuẩn rồi đó, bạn đạt ${pct} phần trăm! Cô nghe bạn hơi bị thiếu mất âm đuôi ở chữ`, rate: 1.05, pauseMs: 100 });
+      picks.forEach(p => {
+        segments.push({ lang: isZh ? 'zh' : 'en', text: p.display.replace(/[.,!?]/g, ''), rate: 0.78, pauseMs: 160 });
+      });
+      if (extraTip) segments.push({ lang: 'vi', text: extraTip, rate: 1.05, pauseMs: 150 });
+      segments.push({ lang: 'vi', text: 'Nghe cô đọc lại chậm một nhịp rồi bạn thử nói lại nha:', rate: 1.05, pauseMs: 120 });
+      segments.push({ lang: isZh ? 'zh' : 'en', text: step.target, rate: 0.86, pauseMs: 120 });
+    } else {
+      hala.emotion = 'encouraging';
+      // Prefer meaningful words (longer or in focusWords) to point out
+      const sortedMiss = [...missTokens].sort((a, b) => {
+        const fa = findFocusTip(a.clean) ? 1 : 0;
+        const fb = findFocusTip(b.clean) ? 1 : 0;
+        if (fb !== fa) return fb - fa;
+        return b.clean.length - a.clean.length;
+      });
+      const picks = sortedMiss.slice(0, 2);
+      const pickNames = picks.map(p => p.display.replace(/[.,!?。！？，]/g, '')).join(' · ');
+      const extraTip = picks.length ? findFocusTip(picks[0].clean) : '';
+      const opener = okCount > 0
+        ? `Khá tốt rồi (${pct}%), cô nghe rõ ${okCount}/${activeTokens.length} từ bạn đọc!`
+        : `Chưa khớp lắm (${pct}%), không sao hết mình tập chậm lại cùng cô nhé!`;
+      feedbackVi = `${opener} Bị lướt hoặc chưa rõ chữ: ${pickNames}.${extraTip ? ' Gợi ý: ' + extraTip : ''}`;
+
+      segments.push({ lang: 'vi', text: okCount > 0 ? `Khá tốt rồi, bạn đạt ${pct} phần trăm! Nhưng cô nghe bị lướt hoặc chưa rõ chữ` : 'Không sao hết, mình cứ chậm rãi từng từ nha! Bạn chú ý chữ', rate: 1.05, pauseMs: 100 });
+      picks.forEach(p => {
+        segments.push({ lang: isZh ? 'zh' : 'en', text: p.display.replace(/[.,!?。！？，]/g, ''), rate: 0.76, pauseMs: 160 });
+      });
+      if (extraTip) {
+        segments.push({ lang: 'vi', text: extraTip, rate: 1.05, pauseMs: 150 });
+      }
+      segments.push({ lang: 'vi', text: 'Nghe cô đọc mẫu lại cả câu rồi bạn bấm Micro sửa lại nha:', rate: 1.05, pauseMs: 120 });
+      segments.push({ lang: isZh ? 'zh' : 'en', text: step.target, rate: 0.86, pauseMs: 100 });
+    }
+
+    hala.coachAttempt = {
+      spoken: clean,
+      pct,
+      tokens,
+      feedbackVi,
+      segments,
+      passed,
+      mistakeMsg: mistakeHit ? mistakeHit.voiceVi : ''
+    };
+    hala.coachInput = '';
+    hala.phase = 'idle';
+    renderHalaTutor();
+
+    if (ui.aiAutoSpeak) {
+      if (hala.viVoiceCoach) {
+        speakHalaSequence(segments, !passed);
+      } else {
+        speakHalaLine(step.target, isZh, 0.88, !passed);
+      }
     }
   }
 
@@ -992,6 +1280,8 @@
         hala.noSpeechStreak = 0;
         if (isRetryMode && hala.retryTarget) {
           evaluateRetry(clean, isZh);
+        } else if (hala.mode === 'coach') {
+          evaluateCoachAttempt(clean, conf);
         } else {
           sendHalaMessage(clean, conf);
         }
@@ -1233,6 +1523,30 @@
       if (Array.isArray(replyObj.completedMissions)) applyCompletedMissions(replyObj.completedMissions, sc);
 
       const spokenText = isZh ? (replyObj.zh || replyObj.text || '很好！请再说一遍。') : (replyObj.en || replyObj.text || 'Great job! Tell me more.');
+      const targetLang = isZh ? 'zh' : 'en';
+      const voiceSegs = [];
+      if (hala.viVoiceCoach && uMsg) {
+        if (uMsg.correction) {
+          const viExplain = replyObj.viCoachVoice || (`À cô hiểu ý bạn rồi! Mình chỉnh nhẹ một xíu nhé: ${uMsg.tip || 'bạn sửa lại cấu trúc như sau sẽ chuẩn hơn.'} Mình nói là`);
+          voiceSegs.push({ lang: 'vi', text: viExplain, rate: 1.05, pauseMs: 140 });
+          voiceSegs.push({ lang: targetLang, text: uMsg.correction, rate: 0.88, pauseMs: 220 });
+          voiceSegs.push({ lang: 'vi', text: 'Nào mình nói chuyện tiếp nhé!', rate: 1.06, pauseMs: 140 });
+        } else if (uMsg.betterWay) {
+          const viBetter = replyObj.viCoachVoice || (`Câu của bạn đúng ý rồi đó! Mách nhỏ cách người bản xứ nói nghe tự nhiên hơn nè:`);
+          voiceSegs.push({ lang: 'vi', text: viBetter, rate: 1.05, pauseMs: 140 });
+          voiceSegs.push({ lang: targetLang, text: uMsg.betterWay, rate: 0.9, pauseMs: 220 });
+          voiceSegs.push({ lang: 'vi', text: 'Mình tiếp tục nha!', rate: 1.06, pauseMs: 120 });
+        } else if (replyObj.viCoachVoice) {
+          voiceSegs.push({ lang: 'vi', text: replyObj.viCoachVoice, rate: 1.06, pauseMs: 150 });
+        } else {
+          const praises = ['Tự nhiên lắm!', 'Chuẩn luôn đó!', 'Bạn nói rõ quá!'];
+          voiceSegs.push({ lang: 'vi', text: praises[userMsgIdx % praises.length], rate: 1.08, pauseMs: 120 });
+        }
+        uMsg.coachSegments = voiceSegs.slice(0, -1).length ? voiceSegs.slice(0, -1) : voiceSegs.slice();
+        uMsg.viCoachVoice = replyObj.viCoachVoice || uMsg.tip || '';
+      }
+      voiceSegs.push({ lang: targetLang, text: spokenText, rate: hala.rate, pauseMs: 100 });
+
       ui.aiMessages.push({
         id: 'a_' + Date.now(),
         role: 'ai',
@@ -1251,7 +1565,11 @@
       }
       renderHalaTutor();
       if (ui.aiAutoSpeak) {
-        speakHalaLine(spokenText, isZh, hala.rate, true);
+        if (hala.viVoiceCoach && voiceSegs.length > 1) {
+          speakHalaSequence(voiceSegs, true);
+        } else {
+          speakHalaLine(spokenText, isZh, hala.rate, true);
+        }
       } else {
         hala.phase = 'idle';
         renderHalaTutor();
@@ -1298,8 +1616,8 @@
         const historyText = ui.aiMessages.slice(-8).map(m => `${m.role === 'user' ? 'Student' : 'Hala Rabbit'}: ${m.text || m.en}`).join('\n');
         const mList = (sc.missions || []).map((m, i) => `${i}: ${m.label}`).join('\n');
         const prompt = isZh
-          ? `You are Teacher Xiaomei Rabbit (小美兔老师), a warm Hala-Rabbit-style Mandarin speaking coach helping a Vietnamese learner practice "${sc.title}".\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"zh":"1-2 natural Simplified Chinese sentences + 1 easy follow-up question","pinyin":"tone-marked pinyin","vi":"Vietnamese translation","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native Chinese sentence or empty","betterPinyin":"pinyin or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","pinyin":"pinyin","vi":"meaning"},"suggestions":[{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."}]}`
-          : `You are Hala Rabbit Teacher Sarah, a warm voice speaking coach helping a Vietnamese learner practice "${sc.title}".\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"en":"1-2 natural spoken English sentences + 1 easy follow-up question","vi":"Vietnamese translation","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native English sentence or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","vi":"Vietnamese meaning"},"suggestions":[{"text":"...","vi":"..."},{"text":"...","vi":"..."},{"text":"...","vi":"..."}]}`;
+          ? `You are Teacher Xiaomei Rabbit (小美兔老师), a warm Hala-Rabbit-style bilingual Mandarin speaking coach helping a Vietnamese learner practice "${sc.title}". In "viCoachVoice", write 1-2 natural spoken Vietnamese sentences (xưng cô - bạn) pointing out any error or praising them warmly so it can be spoken aloud!\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"zh":"1-2 natural Simplified Chinese sentences + 1 easy follow-up question","pinyin":"tone-marked pinyin","vi":"Vietnamese translation","viCoachVoice":"natural spoken Vietnamese feedback pointing out mistakes","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native Chinese sentence or empty","betterPinyin":"pinyin or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","pinyin":"pinyin","vi":"meaning"},"suggestions":[{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."}]}`
+          : `You are Hala Rabbit Teacher Sarah, a warm bilingual English speaking coach helping a Vietnamese learner practice "${sc.title}". In "viCoachVoice", write 1-2 natural spoken Vietnamese sentences (xưng cô - bạn) pointing out any mistake or praising them warmly so it can be spoken aloud!\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"en":"1-2 natural spoken English sentences + 1 easy follow-up question","vi":"Vietnamese translation","viCoachVoice":"natural spoken Vietnamese feedback pointing out mistakes","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native English sentence or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","vi":"Vietnamese meaning"},"suggestions":[{"text":"...","vi":"..."},{"text":"...","vi":"..."},{"text":"...","vi":"..."}]}`;
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1519,12 +1837,191 @@
     `;
   }
 
+  function renderSpeechRibbon(isZh, fallbackText) {
+    const isSpeaking = hala.phase === 'speaking' && hala.liveSpeechText;
+    const txt = isSpeaking ? hala.liveSpeechText : (fallbackText || '');
+    if (!txt) return '';
+    const isViTag = isSpeaking ? hala.liveSpeechLang === 'vi' : true;
+    return `
+      <div class="hala-speech-ribbon">
+        <div>
+          <span class="hala-speech-ribbon-tag hala-speech-tag ${isViTag ? 'is-vi' : 'is-target'}">
+            ${isSpeaking
+              ? (isViTag ? '🇻🇳 Cô Thỏ đang nói tiếng Việt' : (isZh ? '🇨🇳 Mẫu tiếng Trung' : '🇬🇧 Mẫu tiếng Anh'))
+              : '🇻🇳 Lời cô Thỏ hướng dẫn'}
+          </span>
+        </div>
+        <div class="hala-speech-ribbon-text font-semibold">${esc(txt)}</div>
+      </div>
+    `;
+  }
+
+  function renderCoachRightPanel(isZh, lesson, step) {
+    if (!lesson || !step) return '';
+    const att = hala.coachAttempt;
+    const stepPassedCount = lesson.steps.filter((_, i) => hala.coachPassedSteps[`${lesson.id}:${i}`]).length;
+    const hasNext = hala.coachStepIdx + 1 < lesson.steps.length;
+
+    return `
+      <section class="hala-chat-card" style="height:auto; max-height:none; min-height:620px;">
+        <!-- Header + Stepper -->
+        <div class="hala-chat-header px-4 py-3 border-b border-slate-100 bg-slate-50/70 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-slate-900 text-sm">${esc(lesson.icon)} ${esc(lesson.title)}</div>
+              <div class="text-[11px] text-slate-500">Cô Thỏ giảng bằng tiếng Việt → bạn bấm Micro nói → cô chỉ đích danh từ đọc sai/thiếu!</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              ${stepPassedCount}/${lesson.steps.length} bước đạt
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${lesson.steps.map((st, i) => {
+              const passed = Boolean(hala.coachPassedSteps[`${lesson.id}:${i}`]);
+              const isCur = i === hala.coachStepIdx;
+              const cls = isCur
+                ? (isZh ? 'is-current-zh' : 'is-current')
+                : (passed ? 'is-passed' : '');
+              return `
+                <button type="button" data-hala="coach-step" data-idx="${i}" class="hala-step-pill ${cls}">
+                  ${passed ? '✓ ' : ''}Bước ${i + 1}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- Body: Target Sentence + Word-by-Word Pronunciation Map + Vietnamese Voice Correction -->
+        <div class="flex-1 p-4 sm:p-5 space-y-4">
+          <!-- Step Guidance Card -->
+          <div class="hala-coach-target-box rounded-2xl border ${isZh ? 'border-rose-200/80 bg-rose-50/40' : 'border-indigo-200/80 bg-indigo-50/40'} p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-extrabold ${isZh ? 'text-rose-700' : 'text-indigo-700'}">${esc(step.title)}</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" data-hala="coach-play-intro" class="px-2.5 py-1 rounded-lg ${isZh ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-[11px] font-extrabold shadow-2xs">
+                  🇻🇳 Cô giảng bài này
+                </button>
+                <button type="button" data-hala="speak-msg" data-val="${esc(step.target)}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-bold">
+                  🔊 Nghe mẫu
+                </button>
+                <button type="button" data-hala="speak-slow" data-val="${esc(step.target)}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-bold">
+                  🐢 Chậm
+                </button>
+              </div>
+            </div>
+
+            <div class="text-lg sm:text-xl font-black text-slate-900 leading-snug tracking-tight">
+              ${esc(step.target)}
+            </div>
+            ${step.ipa ? `<div class="text-xs font-semibold text-indigo-600">${esc(step.ipa)}</div>` : ''}
+            ${step.pinyin ? `<div class="text-xs font-bold text-rose-600">${esc(step.pinyin)}</div>` : ''}
+            <div class="text-xs font-semibold text-slate-600">👉 Nghĩa: ${esc(step.vi)}</div>
+            ${step.pronTip ? `
+              <div class="hala-coach-tip-box text-xs bg-white/85 border border-slate-200/80 rounded-xl px-3 py-2 text-slate-700">
+                🎯 <b>Điểm cần chú ý:</b> ${esc(step.pronTip)}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Attempt Analysis Result (Word-by-Word Map + Vietnamese Voice Correction) -->
+          ${att ? `
+            <div class="hala-coach-result-box rounded-2xl border p-4 space-y-3 ${att.passed ? 'is-passed bg-emerald-50/70 border-emerald-200' : 'is-fix bg-amber-50/70 border-amber-200'}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-extrabold ${att.passed ? 'text-emerald-800' : 'text-amber-900'}">
+                  ${att.passed ? '🎉 Xuất sắc! Bạn đọc chuẩn câu này rồi!' : '🔧 Cô Thỏ phân tích từng từ bạn vừa nói:'}
+                </div>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-black ${att.passed ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'}">
+                  ${att.pct}% chuẩn
+                </span>
+              </div>
+
+              <div class="text-xs text-slate-600">
+                Bạn vừa nói: <span class="font-bold text-slate-900">“${esc(att.spoken)}”</span>
+              </div>
+
+              <!-- Clickable Word-by-Word Color Map -->
+              <div class="space-y-1.5">
+                <div class="text-[11px] font-bold text-slate-500">Bấm vào từng từ bên dưới để nghe cô đọc chậm riêng từ đó (🟢 Chuẩn · 🟡 Thiếu âm đuôi · 🔴 Cần đọc lại):</div>
+                <div class="hala-word-map">
+                  ${att.tokens.map(tok => {
+                    if (tok.status === 'punct') return `<span class="text-slate-400 font-bold">${esc(tok.display)}</span>`;
+                    const icon = tok.status === 'ok' ? '✓' : (tok.status === 'near' ? '~' : '!');
+                    const speakWord = tok.display.replace(/[.,!?。！？，]/g, '');
+                    return `
+                      <button type="button" data-hala="speak-slow" data-val="${esc(speakWord)}" class="hala-word-tok is-${tok.status}" title="Bấm để nghe chậm từ “${esc(speakWord)}”">
+                        <span>${esc(tok.display)}</span>
+                        <span class="text-[10px] opacity-80">${icon}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <!-- Spoken Vietnamese Coach Note -->
+              <div class="hala-coach-note-box rounded-xl bg-white/90 border border-slate-200/80 p-3 text-xs text-slate-800 leading-relaxed space-y-2">
+                <div>🐰 <b>Cô Thỏ nhận xét:</b> ${esc(att.feedbackVi)}</div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" data-hala="coach-replay-feedback" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold">
+                    🇻🇳 Nghe lại cô sửa bằng tiếng Việt
+                  </button>
+                  <button type="button" data-hala="mic" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold">
+                    🎤 Nói lại sửa lỗi
+                  </button>
+                  ${hasNext ? `
+                    <button type="button" data-hala="coach-next" class="px-3 py-1.5 rounded-lg ${isZh ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-[11px] font-extrabold ml-auto">
+                      Bước tiếp theo →
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+            </div>
+          ` : `
+            <div class="hala-coach-prompt-box rounded-2xl border border-dashed border-slate-300 p-4 text-center space-y-2 bg-slate-50/50">
+              <div class="text-sm font-extrabold text-slate-800">🎙️ Đến lượt bạn luyện nói!</div>
+              <p class="text-xs text-slate-500 max-w-md mx-auto">
+                Bấm <b>🇻🇳 Cô giảng bài này</b> để nghe cô Thỏ hướng dẫn bằng tiếng Việt xen mẫu ${isZh ? 'tiếng Trung' : 'tiếng Anh'}, rồi bấm nút <b>Micro</b> đọc theo — cô sẽ nghe và chỉ lỗi sai bằng giọng Việt ngay lập tức!
+              </p>
+              <div class="flex flex-wrap justify-center gap-2 pt-1">
+                <button type="button" data-hala="coach-play-intro" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-extrabold text-slate-700">
+                  ▶ Nghe cô giảng &amp; đọc mẫu
+                </button>
+                <button type="button" data-hala="mic" class="px-4 py-2 rounded-xl ${isZh ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-xs font-extrabold shadow-xs">
+                  🎤 Bấm Micro để nói thử ngay
+                </button>
+              </div>
+            </div>
+          `}
+        </div>
+
+        <!-- Bottom Fallback Typing Bar (for noisy places / quick check) -->
+        <div class="hala-chat-footer p-3.5 border-t border-slate-100 bg-slate-50/60 space-y-1.5">
+          <div class="text-[11px] font-bold text-slate-500">Đang ở chỗ ồn? Bạn cũng có thể gõ thử câu muốn nói để cô kiểm tra lỗi &amp; giảng bằng giọng Việt:</div>
+          <div class="flex items-center gap-2 min-w-0">
+            <button type="button" data-hala="mic" class="w-10 h-10 rounded-xl ${hala.phase === 'listening' ? 'bg-rose-600 text-white animate-pulse' : 'bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200'} flex items-center justify-center shrink-0" title="Bấm để nói bằng Micro">
+              <i data-lucide="${hala.phase === 'listening' ? 'square' : 'mic'}" class="w-4 h-4"></i>
+            </button>
+            <input type="text" id="hala-coach-input" value="${esc(hala.coachInput || '')}" placeholder="${isZh ? 'Gõ thử câu tiếng Trung để cô chấm & sửa lỗi...' : 'Gõ thử câu tiếng Anh (vd: I want ice coffee) để nghe cô sửa...'}" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-200 bg-white focus:border-indigo-500 outline-none text-sm" />
+            <button type="button" data-hala="coach-submit-text" class="px-3 sm:px-4 py-2.5 rounded-xl ${isZh ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-sm font-bold shrink-0">
+              Kiểm tra
+            </button>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   function renderFocusOverlay(isZh, sc, lastAi, lastUser) {
     if (!hala.focusOverlay) return '';
-    const mainTxt = lastAi ? (lastAi.text || lastAi.en || '') : '';
-    const isBlind = hala.subtitleMode === 'blind';
+    const isCoach = hala.mode === 'coach';
+    const lesson = isCoach ? getCurrentCoachLesson() : null;
+    const step = isCoach ? getCurrentCoachStep() : null;
+    const mainTxt = isCoach ? (step ? step.target : '') : (lastAi ? (lastAi.text || lastAi.en || '') : '');
+    const subPinyin = isCoach ? (step && step.pinyin ? step.pinyin : '') : (lastAi && lastAi.pinyin ? lastAi.pinyin : '');
+    const subIpa = isCoach ? (step && step.ipa ? step.ipa : '') : '';
+    const subVi = isCoach ? (step ? step.vi : '') : (lastAi && lastAi.vi ? lastAi.vi : '');
+    const isBlind = !isCoach && hala.subtitleMode === 'blind';
     const isRevealed = Boolean(lastAi && hala.revealedIds[lastAi.id]);
-    const showVi = hala.subtitleMode === 'full';
+    const showVi = isCoach || hala.subtitleMode === 'full';
     const dur = formatDuration(Date.now() - hala.callStartedAt);
 
     return `
@@ -1535,12 +2032,18 @@
             ← Thoát toàn màn hình
           </button>
           <div class="text-center min-w-0">
-            <div class="text-xs font-extrabold text-slate-800 truncate">${esc(sc.icon)} ${esc(sc.title)}</div>
-            <div class="text-[11px] font-semibold text-slate-500">⏱ <span class="hala-call-clock">${dur}</span> · Nhiệm vụ ${hala.completedMissions.length}/${(sc.missions || []).length}</div>
+            <div class="text-xs font-extrabold text-slate-800 truncate">${isCoach && lesson ? `${esc(lesson.icon)} ${esc(lesson.title)}` : `${esc(sc.icon)} ${esc(sc.title)}`}</div>
+            <div class="text-[11px] font-semibold text-slate-500">⏱ <span class="hala-call-clock">${dur}</span> · ${isCoach && lesson ? `Bước ${hala.coachStepIdx + 1}/${lesson.steps.length}` : `Nhiệm vụ ${hala.completedMissions.length}/${(sc.missions || []).length}`}</div>
           </div>
-          <button type="button" data-hala="open-report" class="px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-xs shrink-0">
-            📞 Kết thúc
-          </button>
+          ${isCoach ? `
+            <button type="button" data-hala="coach-play-intro" class="px-3 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-xs shrink-0">
+              🇻🇳 Cô giảng
+            </button>
+          ` : `
+            <button type="button" data-hala="open-report" class="px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-xs shrink-0">
+              📞 Kết thúc
+            </button>
+          `}
         </div>
 
         <!-- Center Animated Rabbit + Subtitles (Scrollable if tall, never pushes Mic off-screen) -->
@@ -1559,25 +2062,40 @@
             <span class="hala-eq-bar"></span><span class="hala-eq-bar"></span><span class="hala-eq-bar"></span><span class="hala-eq-bar"></span>
           </div>
 
-          <!-- Latest AI Subtitle Card -->
+          ${hala.phase === 'speaking' && hala.liveSpeechText ? `
+            <div class="w-full max-w-xl shrink-0">
+              ${renderSpeechRibbon(isZh, '')}
+            </div>
+          ` : ''}
+
+          <!-- Latest AI / Coach Target Card -->
           <div class="hala-call-subtitle-box space-y-1.5 shrink-0">
             <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-400">
-              <span>${isZh ? '🐰 Thỏ Tiểu Mỹ vừa nói' : '🐰 Thỏ Sarah vừa nói'}</span>
+              <span>${isCoach ? '🎯 Câu mục tiêu luyện nói' : (isZh ? '🐰 Thỏ Tiểu Mỹ vừa nói' : '🐰 Thỏ Sarah vừa nói')}</span>
               <div class="flex items-center gap-1">
-                <button type="button" data-hala="replay-last" class="hala-overlay-btn px-2 py-0.5 rounded-md">🔊 Nghe lại</button>
-                <button type="button" data-hala="replay-slow" class="hala-overlay-btn px-2 py-0.5 rounded-md">🐢 Chậm</button>
+                <button type="button" data-hala="speak-msg" data-val="${esc(mainTxt)}" class="hala-overlay-btn px-2 py-0.5 rounded-md">🔊 Nghe mẫu</button>
+                <button type="button" data-hala="speak-slow" data-val="${esc(mainTxt)}" class="hala-overlay-btn px-2 py-0.5 rounded-md">🐢 Chậm</button>
               </div>
             </div>
             <div data-hala="reveal-msg" data-id="${lastAi ? esc(lastAi.id) : ''}" class="text-sm sm:text-base font-extrabold text-slate-900 leading-snug ${isBlind && !isRevealed ? 'hala-blur-text' : ''}">
               ${esc(mainTxt)}
             </div>
-            ${lastAi && lastAi.pinyin ? `<div class="text-xs font-bold text-rose-500 ${isBlind && !isRevealed ? 'hala-blur-text' : ''}">${esc(lastAi.pinyin)}</div>` : ''}
-            ${showVi && lastAi && lastAi.vi ? `<div class="text-xs text-slate-500 pt-1 border-t border-slate-200/40">${esc(lastAi.vi)}</div>` : ''}
+            ${subIpa ? `<div class="text-xs font-semibold text-indigo-500">${esc(subIpa)}</div>` : ''}
+            ${subPinyin ? `<div class="text-xs font-bold text-rose-500 ${isBlind && !isRevealed ? 'hala-blur-text' : ''}">${esc(subPinyin)}</div>` : ''}
+            ${showVi && subVi ? `<div class="text-xs text-slate-500 pt-1 border-t border-slate-200/40">${esc(subVi)}</div>` : ''}
             ${isBlind && !isRevealed ? `<div class="text-[10px] text-slate-400 italic">Đang bật chế độ Chỉ nghe — bấm vào dòng mờ để hé xem chữ</div>` : ''}
           </div>
 
-          <!-- Quick Feedback Pill for User's Last Turn -->
-          ${lastUser && (lastUser.correction || lastUser.betterWay || lastUser.tip) ? `
+          <!-- Quick Feedback Pill -->
+          ${isCoach && hala.coachAttempt ? `
+            <div class="w-full max-w-xl hala-coach-card shrink-0 ${hala.coachAttempt.passed ? 'is-great' : ''}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-extrabold">Bạn vừa nói: “${esc(hala.coachAttempt.spoken)}”</span>
+                <span class="hala-score-pill">${hala.coachAttempt.pct}% chuẩn</span>
+              </div>
+              <div>🐰 ${esc(hala.coachAttempt.feedbackVi)}</div>
+            </div>
+          ` : (!isCoach && lastUser && (lastUser.correction || lastUser.betterWay || lastUser.tip) ? `
             <div class="w-full max-w-xl hala-coach-card shrink-0 ${!lastUser.correction ? 'is-great' : ''}">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-extrabold">Bạn vừa nói: “${esc(lastUser.text || lastUser.en)}”</span>
@@ -1587,7 +2105,7 @@
               ${lastUser.betterWay ? `<div>✨ <b>Tự nhiên hơn:</b> ${esc(lastUser.betterWay)}</div>` : ''}
               ${lastUser.tip ? `<div class="opacity-90">💡 ${esc(lastUser.tip)}</div>` : ''}
             </div>
-          ` : ''}
+          ` : '')}
 
           ${hala.phase === 'listening' ? `
             <div id="hala-live-interim" class="hala-live-transcript w-full max-w-lg shrink-0">
@@ -1598,7 +2116,7 @@
 
         <!-- Bottom Controls (Always visible & anchored at bottom) -->
         <div class="w-full max-w-2xl space-y-2.5 shrink-0 pt-1">
-          ${lastAi && lastAi.suggestions && lastAi.suggestions.length ? `
+          ${!isCoach && lastAi && lastAi.suggestions && lastAi.suggestions.length ? `
             <div class="flex flex-wrap justify-center gap-1.5">
               ${lastAi.suggestions.map(sg => {
                 const val = isZh ? (sg.zh || '') : (sg.text || '');
@@ -1620,8 +2138,8 @@
               <i data-lucide="${hala.phase === 'listening' ? 'square' : 'mic'}" class="w-7 h-7"></i>
             </button>
 
-            <button type="button" data-hala="cycle-subtitle" class="hala-overlay-btn px-3.5 py-2 rounded-full text-xs font-extrabold shadow-xs">
-              ${hala.subtitleMode === 'full' ? '👁️ Đầy đủ' : (hala.subtitleMode === 'target_only' ? '👁️ Ẩn dịch' : '🎧 Chỉ nghe')}
+            <button type="button" data-hala="toggle-vi-coach" class="px-3.5 py-2 rounded-full text-xs font-extrabold border shadow-xs ${hala.viVoiceCoach ? 'bg-emerald-600 text-white border-emerald-600' : 'hala-overlay-btn'}">
+              ${hala.viVoiceCoach ? '🇻🇳 Giọng Việt: BẬT' : '🇻🇳 Giọng Việt: Tắt'}
             </button>
           </div>
         </div>
@@ -1634,6 +2152,7 @@
     if (!el) return;
 
     const isZh = getLang() === 'zh';
+    const isCoach = hala.mode === 'coach';
     const list = getScenarios(isZh ? 'zh' : 'en');
     if (!ui.aiMessages || !ui.aiMessages.length || !list.some(s => s.id === ui.aiScenarioId)) {
       initHalaScenario(list[0].id, false);
@@ -1641,58 +2160,71 @@
     }
 
     const sc = getCurrentScenario();
+    const coachLessons = getCoachLessons(isZh ? 'zh' : 'en');
+    const curLesson = getCurrentCoachLesson();
+    const curStep = getCurrentCoachStep();
     const lastAi = [...ui.aiMessages].reverse().find(m => m.role === 'ai');
     const lastUser = [...ui.aiMessages].reverse().find(m => m.role === 'user');
     if (typeof serverAiEnabled !== 'undefined' && serverAiEnabled === null && typeof checkServerAiProxy === 'function') {
       checkServerAiProxy();
     }
     const hasSharedAi = Boolean(typeof serverAiEnabled !== 'undefined' && serverAiEnabled);
-    const hasGemini = hasSharedAi || Boolean(typeof getActiveGeminiKey === 'function' && getActiveGeminiKey());
     const accent = isZh
       ? ((typeof state !== 'undefined' && state.settings && state.settings.zhAccent === 'tw') ? 'tw' : 'cn')
       : ((typeof state !== 'undefined' && state.settings && state.settings.accent === 'uk') ? 'uk' : 'us');
     const customAvatar = (state.profile && state.profile.customAvatar) || '';
     const googleAvatar = (typeof currentAuthUser !== 'undefined' && currentAuthUser && currentAuthUser.user_metadata && currentAuthUser.user_metadata.avatar_url) || '';
     const userAvatar = customAvatar || googleAvatar;
+    const defaultCoachRibbon = isCoach && curStep
+      ? (hala.coachAttempt ? hala.coachAttempt.feedbackVi : curStep.introVi)
+      : (hala.viVoiceCoach ? 'Đang bật chế độ cô Thỏ nói tiếng Việt chỉ lỗi sai trực tiếp sau mỗi câu bạn nói!' : sc.roleDesc);
 
     el.innerHTML = `
       <div class="hala-shell">
         <!-- Top Studio Bar -->
         <div class="hala-topbar">
-          <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
             <div class="hala-lang-pill">
               <button type="button" data-hala="lang" data-val="en" class="hala-lang-btn ${!isZh ? 'is-active-en' : ''}">
-                🇬🇧 Tiếng Anh · Thỏ Sarah
+                🇬🇧 Anh · Thỏ Sarah
               </button>
               <button type="button" data-hala="lang" data-val="zh" class="hala-lang-btn ${isZh ? 'is-active-zh' : ''}">
-                🇨🇳 Tiếng Trung · Thỏ Tiểu Mỹ
+                🇨🇳 Trung · Thỏ Tiểu Mỹ
               </button>
             </div>
-            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${hasGemini ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
-              ${hasGemini ? '✨ AI đối đáp tự do' : '🐰 Chế độ Thỏ Hala miễn phí'}
-            </span>
+
+            <div class="hala-mode-switch" role="tablist" aria-label="Chế độ học với Cô Thỏ">
+              <button type="button" data-hala="mode" data-val="coach" class="hala-mode-btn ${isCoach ? 'is-active' : ''}">
+                🎙️ Dạy nói 1-kèm-1
+              </button>
+              <button type="button" data-hala="mode" data-val="roleplay" class="hala-mode-btn ${!isCoach ? 'is-active' : ''}">
+                💬 Đối thoại nhập vai
+              </button>
+            </div>
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5">
             <button type="button" data-hala="toggle-focus" class="px-3 py-1.5 rounded-xl ${isZh ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-xs font-extrabold shadow-xs flex items-center gap-1.5">
               <i data-lucide="phone-call" class="w-3.5 h-3.5"></i> Gọi toàn màn hình
             </button>
-            <button type="button" data-hala="open-report" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs flex items-center gap-1">
-              <i data-lucide="award" class="w-3.5 h-3.5"></i> Chấm điểm
-            </button>
-            <button type="button" data-hala="restart" class="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" title="Bắt đầu cuộc gọi mới">
+            ${!isCoach ? `
+              <button type="button" data-hala="open-report" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs flex items-center gap-1">
+                <i data-lucide="award" class="w-3.5 h-3.5"></i> Chấm điểm
+              </button>
+            ` : ''}
+            <button type="button" data-hala="restart" class="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" title="Làm mới bài này">
               <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
             </button>
           </div>
         </div>
 
-        <!-- Horizontal Roleplay Scenario Picker -->
-        <div class="hala-scenario-strip" role="tablist" aria-label="Chọn tình huống giao tiếp">
-          ${list.map(s => {
-            const active = s.id === sc.id;
+        <!-- Horizontal Lesson / Scenario Picker -->
+        <div class="hala-scenario-strip" role="tablist" aria-label="${isCoach ? 'Chọn bài dạy nói' : 'Chọn tình huống giao tiếp'}">
+          ${(isCoach ? coachLessons : list).map(s => {
+            const active = isCoach ? (curLesson && s.id === curLesson.id) : (s.id === sc.id);
             const cls = active ? (isZh ? 'is-active-zh' : 'is-active-en') : '';
             return `
-              <button type="button" data-hala="scenario" data-val="${esc(s.id)}" class="hala-sc-chip ${cls}">
+              <button type="button" data-hala="${isCoach ? 'coach-lesson' : 'scenario'}" data-val="${esc(s.id)}" class="hala-sc-chip ${cls}">
                 <span>${esc(s.icon)}</span>
                 <span>${esc(s.short || s.title)}</span>
                 <span class="hala-sc-badge">${esc(s.level.split('·')[0].trim())}</span>
@@ -1703,11 +2235,11 @@
 
         <!-- Main 2-Column Hala Voice Studio -->
         <div class="hala-grid">
-          <!-- LEFT COLUMN: Animated Hala Rabbit Stage + Live Voice Controls + 3 Missions -->
+          <!-- LEFT COLUMN: Animated Hala Rabbit Stage + Live Vietnamese Speech Ribbon + Controls -->
           <aside class="space-y-3.5">
             <div class="hala-stage-card ${isZh ? 'is-zh' : ''} hala-state-${hala.phase}">
               <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="font-extrabold text-slate-800">${esc(sc.icon)} ${esc(sc.title)}</span>
+                <span class="font-extrabold text-slate-800">${isCoach && curLesson ? `${esc(curLesson.icon)} ${esc(curLesson.short)}` : `${esc(sc.icon)} ${esc(sc.title)}`}</span>
                 <span class="text-[11px] font-bold text-slate-500">⏱ <span class="hala-call-clock">${formatDuration(Date.now() - hala.callStartedAt)}</span></span>
               </div>
 
@@ -1728,14 +2260,12 @@
                 </div>
               </div>
 
-              <!-- Live Transcript Preview while Speaking -->
+              <!-- Live Transcript OR Vietnamese Speech Coaching Ribbon -->
               ${hala.phase === 'listening' ? `
                 <div id="hala-live-interim" class="hala-live-transcript">
                   ${hala.liveInterim ? `“${esc(hala.liveInterim)}”` : (isZh ? '🎙️ Đang nghe bạn nói tiếng Trung...' : '🎙️ Đang nghe bạn nói tiếng Anh...')}
                 </div>
-              ` : `
-                <p class="text-[11px] text-center text-slate-500 leading-relaxed">${esc(sc.roleDesc)}</p>
-              `}
+              ` : renderSpeechRibbon(isZh, defaultCoachRibbon)}
 
               <!-- Primary Voice Call Controls -->
               <div class="flex items-center justify-center gap-3 pt-1">
@@ -1743,7 +2273,7 @@
                   📞 Rảnh tay: ${hala.handsFree ? 'Bật' : 'Tắt'}
                 </button>
 
-                <button type="button" data-hala="mic" class="hala-mic-hero ${hala.phase === 'listening' ? 'is-recording' : ''}" title="${hala.phase === 'listening' ? 'Bấm để dừng và gửi' : 'Bấm để nói chuyện với Thỏ Hala'}">
+                <button type="button" data-hala="mic" class="hala-mic-hero ${hala.phase === 'listening' ? 'is-recording' : ''}" title="${hala.phase === 'listening' ? 'Bấm để dừng và chấm' : 'Bấm để nói với Thỏ Hala'}">
                   <i data-lucide="${hala.phase === 'listening' ? 'square' : 'mic'}" class="w-6 h-6"></i>
                 </button>
 
@@ -1752,41 +2282,46 @@
                     ⏸ Ngắt lời
                   </button>
                 ` : `
-                  <button type="button" data-hala="replay-last" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-white/90 text-slate-700 border border-slate-200 hover:bg-white" title="Nghe lại câu cuối của cô">
-                    🔊 Nghe lại
+                  <button type="button" data-hala="${isCoach ? 'coach-play-intro' : 'replay-last'}" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-white/90 text-slate-700 border border-slate-200 hover:bg-white" title="${isCoach ? 'Nghe cô giảng lại bằng tiếng Việt' : 'Nghe lại câu cuối của cô'}">
+                    ${isCoach ? '🇻🇳 Cô giảng' : '🔊 Nghe lại'}
                   </button>
                 `}
               </div>
 
-              <!-- Quick Voice Settings Strip (Speed, Accent, Auto-Speak) -->
+              <!-- Quick Voice Settings Strip (Vietnamese Coach Toggle, Speed, Accent, Auto-Speak) -->
               <div class="flex flex-wrap items-center justify-center gap-1.5 pt-1 text-[11px] font-bold">
+                <button type="button" data-hala="toggle-vi-coach" class="px-2.5 py-1 rounded-lg border ${hala.viVoiceCoach ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white/90 border-slate-200 text-slate-500'}" title="Cô Thỏ nói tiếng Việt trực tiếp để giảng bài và chỉ lỗi sai">
+                  🇻🇳 Chỉ lỗi giọng Việt: ${hala.viVoiceCoach ? 'Bật' : 'Tắt'}
+                </button>
                 <button type="button" data-hala="cycle-rate" class="px-2.5 py-1 rounded-lg bg-white/90 border border-slate-200 text-slate-700 hover:bg-white">
-                  ${hala.rate < 0.9 ? '🐢 0.75x Chậm' : (hala.rate > 1.05 ? '⚡ 1.15x Nhanh' : '🎙️ 1.0x Chuẩn')}
+                  ${hala.rate < 0.9 ? '🐢 0.75x' : (hala.rate > 1.05 ? '⚡ 1.15x' : '🎙️ 1.0x')}
                 </button>
                 <button type="button" data-hala="toggle-accent" class="px-2.5 py-1 rounded-lg bg-white/90 border border-slate-200 text-slate-700 hover:bg-white">
-                  ${isZh ? (accent === 'tw' ? '🇹🇼 Đài Loan' : '🇨🇳 Phổ thông') : (accent === 'uk' ? '🇬🇧 Anh-Anh' : '🇺🇸 Anh-Mỹ')}
+                  ${isZh ? (accent === 'tw' ? '🇹🇼 Đài Loan' : '🇨🇳 Phổ thông') : (accent === 'uk' ? '🇬🇧 UK' : '🇺🇸 US')}
                 </button>
                 <button type="button" data-hala="toggle-autospeak" class="px-2.5 py-1 rounded-lg border ${ui.aiAutoSpeak ? (isZh ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-indigo-50 border-indigo-200 text-indigo-700') : 'bg-white/90 border-slate-200 text-slate-500'}">
                   🔊 Tự đọc: ${ui.aiAutoSpeak ? 'Bật' : 'Tắt'}
                 </button>
               </div>
 
-              <!-- 3-Step Roleplay Mission Checklist -->
-              <div class="hala-missions">
-                <div class="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-                  <span>🎯 Nhiệm vụ cuộc gọi</span>
-                  <span class="${hala.completedMissions.length === (sc.missions || []).length ? 'text-emerald-600' : ''}">${hala.completedMissions.length}/${(sc.missions || []).length} xong</span>
+              ${!isCoach ? `
+                <!-- 3-Step Roleplay Mission Checklist -->
+                <div class="hala-missions">
+                  <div class="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                    <span>🎯 Nhiệm vụ cuộc gọi</span>
+                    <span class="${hala.completedMissions.length === (sc.missions || []).length ? 'text-emerald-600' : ''}">${hala.completedMissions.length}/${(sc.missions || []).length} xong</span>
+                  </div>
+                  ${(sc.missions || []).map((m, idx) => {
+                    const done = hala.completedMissions.includes(idx);
+                    return `
+                      <div class="hala-mission-item ${done ? 'is-done' : ''}">
+                        <span class="hala-mission-dot">${done ? '✓' : (idx + 1)}</span>
+                        <span>${esc(m.label)}</span>
+                      </div>
+                    `;
+                  }).join('')}
                 </div>
-                ${(sc.missions || []).map((m, idx) => {
-                  const done = hala.completedMissions.includes(idx);
-                  return `
-                    <div class="hala-mission-item ${done ? 'is-done' : ''}">
-                      <span class="hala-mission-dot">${done ? '✓' : (idx + 1)}</span>
-                      <span>${esc(m.label)}</span>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
+              ` : ''}
             </div>
 
             <!-- Collapsible Optional Gemini API Key (keeps stage uncluttered!) -->
@@ -1798,7 +2333,7 @@
                 </summary>
                 <div class="pt-2.5 space-y-2">
                   <p class="text-[11px] text-slate-500 leading-relaxed">
-                    Bạn vẫn gọi thoại, luyện sửa lỗi và chấm điểm miễn phí bình thường. Muốn Thỏ Hala đối đáp sâu mọi chủ đề ngoài kịch bản, dán <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-indigo-600 font-bold underline">Gemini API Key miễn phí</a> vào đây:
+                    Chế độ Dạy nói 1-kèm-1 và Nhập vai sửa lỗi giọng Việt đều dùng miễn phí ngay! Muốn AI đối đáp tự do mọi chủ đề ngoài kịch bản, dán <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-indigo-600 font-bold underline">Gemini API Key miễn phí</a> vào đây:
                   </p>
                   <div class="flex gap-1.5">
                     <input type="password" id="ai-gemini-key-input" value="${esc(state.geminiApiKey || '')}" placeholder="AIzaSy... (tuỳ chọn)" class="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs outline-none focus:border-indigo-400" />
@@ -1809,7 +2344,8 @@
             `}
           </aside>
 
-          <!-- RIGHT COLUMN: Live Dialogue + Instant Quick-Fix Coach + Rescue Suggestions -->
+          <!-- RIGHT COLUMN: Either Guided Speaking Coach (Default) OR Live Roleplay Dialogue -->
+          ${isCoach ? renderCoachRightPanel(isZh, curLesson, curStep) : `
           <section class="hala-chat-card">
             <!-- Chat Header -->
             <div class="hala-chat-header px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
@@ -1888,6 +2424,11 @@
                         ${m.tip ? `<div>💡 ${esc(m.tip)}</div>` : ''}
                         ${retryTargetTxt ? `
                           <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                            ${m.coachSegments && m.coachSegments.length ? `
+                              <button type="button" data-hala="replay-vi-fix" data-idx="${idx}" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">
+                                🇻🇳 Nghe cô sửa giọng Việt
+                              </button>
+                            ` : ''}
                             <button type="button" data-hala="speak-msg" data-val="${esc(retryTargetTxt)}" class="px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white border border-slate-200/80 text-[11px] font-bold text-slate-700">
                               🔊 Nghe câu chuẩn
                             </button>
@@ -1944,7 +2485,7 @@
                 </button>
               </div>
             </div>
-          </section>
+          </section>`}
         </div>
       </div>
     `;
@@ -1997,8 +2538,83 @@
 
     if (act === 'lang') {
       ui.aiLang = btn.dataset.val === 'zh' ? 'zh' : 'en';
-      initHalaScenario(getScenarios(ui.aiLang)[0].id, true);
+      stopTutorMedia(true);
+      const lessons = getCoachLessons(ui.aiLang);
+      hala.coachLessonId = lessons.length ? lessons[0].id : null;
+      hala.coachStepIdx = 0;
+      hala.coachAttempt = null;
+      hala.coachInput = '';
+      initHalaScenario(getScenarios(ui.aiLang)[0].id, hala.mode === 'roleplay');
       if (typeof updateHeader === 'function') updateHeader();
+      return;
+    }
+    if (act === 'mode') {
+      stopTutorMedia(true);
+      hala.mode = btn.dataset.val === 'roleplay' ? 'roleplay' : 'coach';
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'toggle-vi-coach') {
+      hala.viVoiceCoach = !hala.viVoiceCoach;
+      if (typeof showToast === 'function') {
+        showToast(hala.viVoiceCoach
+          ? '🇻🇳 Đã bật: Cô Thỏ sẽ nói tiếng Việt để giảng bài và chỉ thẳng lỗi sai của bạn!'
+          : 'Đã tắt giọng Việt: Cô Thỏ chỉ nói 100% ngoại ngữ.');
+      }
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'coach-lesson') {
+      stopTutorMedia(true);
+      hala.coachLessonId = btn.dataset.val;
+      hala.coachStepIdx = 0;
+      hala.coachAttempt = null;
+      hala.coachInput = '';
+      renderHalaTutor();
+      if (ui.aiAutoSpeak) playCoachStepIntro(true);
+      return;
+    }
+    if (act === 'coach-step') {
+      stopTutorMedia(true);
+      hala.coachStepIdx = Number(btn.dataset.idx) || 0;
+      hala.coachAttempt = null;
+      hala.coachInput = '';
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'coach-next') {
+      stopTutorMedia(true);
+      const lesson = getCurrentCoachLesson();
+      if (lesson && hala.coachStepIdx + 1 < lesson.steps.length) {
+        hala.coachStepIdx += 1;
+        hala.coachAttempt = null;
+        hala.coachInput = '';
+        renderHalaTutor();
+        if (ui.aiAutoSpeak) playCoachStepIntro(true);
+      }
+      return;
+    }
+    if (act === 'coach-play-intro') {
+      playCoachStepIntro(true);
+      return;
+    }
+    if (act === 'coach-replay-feedback') {
+      if (hala.coachAttempt && Array.isArray(hala.coachAttempt.segments)) {
+        speakHalaSequence(hala.coachAttempt.segments, false);
+      }
+      return;
+    }
+    if (act === 'coach-submit-text') {
+      const inp = document.getElementById('hala-coach-input');
+      const val = inp ? inp.value : hala.coachInput;
+      if (val && val.trim()) evaluateCoachAttempt(val.trim(), null);
+      return;
+    }
+    if (act === 'replay-vi-fix') {
+      const uMsg = (ui.aiMessages || [])[Number(btn.dataset.idx)];
+      if (uMsg && Array.isArray(uMsg.coachSegments) && uMsg.coachSegments.length) {
+        speakHalaSequence(uMsg.coachSegments, false);
+      }
       return;
     }
     if (act === 'scenario') {
@@ -2097,7 +2713,16 @@
       return;
     }
     if (act === 'restart') {
-      initHalaScenario(ui.aiScenarioId, false);
+      if (hala.mode === 'coach') {
+        stopTutorMedia(true);
+        hala.coachStepIdx = 0;
+        hala.coachAttempt = null;
+        hala.coachInput = '';
+        hala.callStartedAt = Date.now();
+        renderHalaTutor();
+      } else {
+        initHalaScenario(ui.aiScenarioId, false);
+      }
       return;
     }
     if (act === 'open-report') {
@@ -2131,12 +2756,16 @@
     }
   });
 
-  // Sync Enter key in chat input to Hala's sendHalaMessage
+  // Sync Enter key in chat & coach inputs
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target && e.target.id === 'ai-chat-input') {
       e.preventDefault();
       e.stopImmediatePropagation();
       sendHalaMessage(e.target.value);
+    } else if (e.key === 'Enter' && e.target && e.target.id === 'hala-coach-input') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.target.value && e.target.value.trim()) evaluateCoachAttempt(e.target.value.trim(), null);
     } else if (e.key === 'Escape') {
       if (hala.showReport) { hala.showReport = false; renderHalaTutor(); }
       else if (hala.focusOverlay) { hala.focusOverlay = false; renderHalaTutor(); }
@@ -2146,6 +2775,8 @@
   document.addEventListener('input', (e) => {
     if (e.target && e.target.id === 'ai-chat-input' && typeof ui !== 'undefined') {
       ui.aiInput = e.target.value;
+    } else if (e.target && e.target.id === 'hala-coach-input') {
+      hala.coachInput = e.target.value;
     }
   });
 

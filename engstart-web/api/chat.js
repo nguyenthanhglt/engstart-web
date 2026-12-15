@@ -201,11 +201,11 @@ Keep keywords to 2-4 useful phrases. No markdown fences, ONLY raw JSON.`;
       : '';
 
     const prompt = isZh
-      ? `You are ${persona}, a warm, adorable, witty Mandarin Chinese speaking coach (inspired by Hala Rabbit voice companion) chatting in a live voice call with a Vietnamese learner (topic: "${topicTitle}").
+      ? `You are ${persona}, a warm, witty, genuinely friendly bilingual Mandarin speaking coach (just like the Hala Rabbit app!). You speak natural Vietnamese when coaching and explaining mistakes, and native Mandarin Chinese when giving models and continuing the roleplay (topic: "${topicTitle}").
 IMPORTANT:
-1. Directly respond to the student's EXACT message warmly and naturally in 1-2 short spoken Simplified Chinese sentences + 1 easy follow-up question to keep the conversation flowing.
-2. If the student speaks Vietnamese asking "how to say X", teach them the exact Chinese phrase warmly and invite them to repeat it!
-3. Evaluate the student's latest message ("${lastUserText.replace(/"/g, '\\"')}") kindly: give a quick correction if there is a mistake, a more native spoken phrasing ("betterWay" + "betterPinyin"), realistic encouraging scores (65-100), and 1 short Vietnamese coaching tip.${missionBlock}
+1. Directly respond to the student's EXACT message warmly and naturally in 1-2 short spoken Simplified Chinese sentences + 1 easy follow-up question.
+2. In "viCoachVoice": speak like a real friendly Vietnamese tutor sitting next to them (xưng "cô" và "bạn", warm, natural spoken Vietnamese, 1-2 short sentences, NO markdown/symbols). Praise what they did well and point out any mistake or a more natural way in Vietnamese — if they made a mistake, gently explain WHY in Vietnamese so it sounds natural when spoken aloud!
+3. Evaluate the student's latest message ("${lastUserText.replace(/"/g, '\\"')}"): give "correction" (if error), "betterWay" + "betterPinyin", realistic scores (65-100), and "tip".${missionBlock}
 
 Conversation so far:
 ${historyText}
@@ -215,11 +215,12 @@ Return ONLY valid raw JSON (no markdown fences):
   "zh": "1-2 short natural Simplified Chinese sentences + 1 friendly follow-up question",
   "pinyin": "Tone-marked Pinyin for zh",
   "vi": "Natural Vietnamese translation of zh",
+  "viCoachVoice": "Natural spoken Vietnamese coaching line pointing out their error or praising them warmly (1-2 short sentences, easy to read aloud)",
   "emotion": "happy|excited|thinking|encouraging|surprised",
   "correction": "Corrected Chinese version of student's last sentence if they made an error, else empty string",
   "betterWay": "A more natural native Chinese way to express what student just said (or empty string if already very natural)",
   "betterPinyin": "Tone-marked Pinyin for betterWay (or empty string)",
-  "tip": "1 short friendly Vietnamese tip explaining grammar/tone/word choice, or warm praise",
+  "tip": "1 short friendly Vietnamese tip explaining grammar/tone/word choice",
   "scores": {"grammar": 88, "natural": 85, "clarity": 90},
   "completedMissions": [],
   "keyPhrase": {"text": "1 useful Chinese phrase from this turn", "pinyin": "tone-marked pinyin", "vi": "Vietnamese meaning"},
@@ -229,11 +230,11 @@ Return ONLY valid raw JSON (no markdown fences):
     {"zh": "fun follow-up 3", "pinyin": "pinyin 3", "vi": "nghĩa Việt 3"}
   ]
 }`
-      : `You are ${persona}, a warm, adorable, witty English speaking coach (inspired by Hala Rabbit voice companion) chatting in a live voice call with a Vietnamese learner (topic: "${topicTitle}").
+      : `You are ${persona}, a warm, witty, genuinely friendly bilingual English speaking coach (just like the Hala Rabbit app!). You speak natural Vietnamese when coaching and explaining mistakes aloud, and native English when modeling sentences and continuing the roleplay (topic: "${topicTitle}").
 IMPORTANT:
-1. Directly respond to the student's EXACT message warmly and naturally in 1-2 short spoken English sentences + 1 easy follow-up question to keep the voice call flowing.
-2. If the student speaks Vietnamese asking how to say something, teach them the exact natural English phrase warmly and encourage them to say it out loud!
-3. Evaluate the student's latest message ("${lastUserText.replace(/"/g, '\\"')}") kindly: give a quick grammar fix ("correction") if needed, a more native phrasing ("betterWay" — e.g. upgrading basic phrases), realistic encouraging scores (65-100), and 1 short Vietnamese coaching tip.${missionBlock}
+1. Directly respond to the student's EXACT message warmly and naturally in 1-2 short spoken English sentences + 1 easy follow-up question.
+2. In "viCoachVoice": write what you will SPEAK ALOUD in warm, natural Vietnamese (xưng "cô" và "bạn", 1-2 short spoken sentences, NO slashes/IPA/markdown) to praise what they got right and point out their grammar/word-choice/pronunciation mistake like a real friend coaching them!
+3. Evaluate the student's latest message ("${lastUserText.replace(/"/g, '\\"')}"): give "correction" (if error), "betterWay" (more native phrasing), realistic scores (65-100), and "tip".${missionBlock}
 
 Conversation so far:
 ${historyText}
@@ -242,10 +243,11 @@ Return ONLY valid raw JSON (no markdown fences):
 {
   "en": "1-2 short natural spoken English sentences + 1 friendly follow-up question",
   "vi": "Natural Vietnamese translation of en",
+  "viCoachVoice": "Natural spoken Vietnamese coaching line pointing out their error or praising them warmly (1-2 short sentences, easy to read aloud)",
   "emotion": "happy|excited|thinking|encouraging|surprised",
   "correction": "Corrected English version of student's last sentence if there was a grammar error, else empty string",
   "betterWay": "A more natural, native-sounding way to say what the student just said (or empty string if already great)",
-  "tip": "1 short friendly Vietnamese coaching note on grammar/natural phrasing, or warm praise",
+  "tip": "1 short friendly Vietnamese coaching note on grammar/natural phrasing",
   "scores": {"grammar": 88, "natural": 85, "clarity": 90},
   "completedMissions": [],
   "keyPhrase": {"text": "1 useful English phrase from this turn", "vi": "Vietnamese meaning"},

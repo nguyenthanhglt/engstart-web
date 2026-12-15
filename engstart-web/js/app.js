@@ -186,7 +186,11 @@
 
     // ==================== BULLETPROOF MANDARIN CHINESE AUDIO (NATIVE VOICE + ONLINE FALLBACK) ====================
     let _zhAudioEl = null;
+    let _viAudioEl = null;
+    let _speechSeqToken = 0;
+
     function stopAllSpeech() {
+      _speechSeqToken += 1;
       try {
         if (_zhAudioEl) { _zhAudioEl.onended = null; _zhAudioEl.onerror = null; _zhAudioEl.pause(); _zhAudioEl = null; }
       } catch (e) {}
@@ -194,8 +198,143 @@
         if (_enAudioEl) { _enAudioEl.onended = null; _enAudioEl.onerror = null; _enAudioEl.pause(); _enAudioEl = null; }
       } catch (e) {}
       try {
+        if (_viAudioEl) { _viAudioEl.onended = null; _viAudioEl.onerror = null; _viAudioEl.pause(); _viAudioEl = null; }
+      } catch (e) {}
+      try {
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
       } catch (e) {}
+    }
+
+    function splitTtsChunks(text, maxLen = 145) {
+      const clean = String(text || '')
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+        .replace(/[*_`#•]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!clean) return [];
+      if (clean.length <= maxLen) return [clean];
+      const parts = clean.split(/(?<=[.!?;:。！？])\s+/);
+      const chunks = [];
+      let buf = '';
+      for (const p of parts) {
+        if (!p) continue;
+        if ((buf + ' ' + p).trim().length <= maxLen) {
+          buf = (buf + ' ' + p).trim();
+        } else {
+          if (buf) chunks.push(buf);
+          if (p.length <= maxLen) {
+            buf = p;
+          } else {
+            const sub = p.split(/(?<=,)\s+/);
+            buf = '';
+            for (const s of sub) {
+              if ((buf + ' ' + s).trim().length <= maxLen) buf = (buf + ' ' + s).trim();
+              else {
+                if (buf) chunks.push(buf);
+                buf = s.slice(0, maxLen);
+              }
+            }
+          }
+        }
+      }
+      if (buf) chunks.push(buf);
+      return chunks;
+    }
+
+    function speakVietnameseChunk(chunk, rate, token, onDone) {
+      let finished = false;
+      const done = () => { if (finished) return; finished = true; if (typeof onDone === 'function') onDone(); };
+      if (token !== _speechSeqToken || !chunk) { done(); return; }
+
+      const speakViBrowser = () => {
+        if (token !== _speechSeqToken) { done(); return; }
+        if (typeof window === 'undefined' || !('speechSynthesis' in window)) { done(); return; }
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(chunk);
+          u.lang = 'vi-VN';
+          u.rate = Math.max(0.75, Math.min(1.25, rate || 1.02));
+          const voices = window.speechSynthesis.getVoices() || [];
+          const viVoice =
+            voices.find(v => /^vi/i.test(v.lang) && /hoaimy|natural|google/i.test(v.name)) ||
+            voices.find(v => /^vi/i.test(v.lang)) ||
+            voices.find(v => /vietnam/i.test(v.name));
+          if (viVoice) u.voice = viVoice;
+          u.onend = done;
+          u.onerror = done;
+          window.speechSynthesis.speak(u);
+        } catch (e) {
+          done();
+        }
+      };
+
+      const isHttp = typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol);
+      if (isHttp) {
+        try {
+          if (_viAudioEl) { _viAudioEl.onended = null; _viAudioEl.onerror = null; _viAudioEl.pause(); _viAudioEl = null; }
+          const audio = new Audio(`/api/tts?lang=vi&text=${encodeURIComponent(chunk)}`);
+          audio.playbackRate = Math.max(0.8, Math.min(1.25, rate || 1.04));
+          _viAudioEl = audio;
+          let errHandled = false;
+          const onFail = () => {
+            if (errHandled) return;
+            errHandled = true;
+            if (_viAudioEl === audio) _viAudioEl = null;
+            speakViBrowser();
+          };
+          audio.onended = () => { if (_viAudioEl === audio) _viAudioEl = null; done(); };
+          audio.onerror = onFail;
+          audio.play().catch(onFail);
+          return;
+        } catch (e) {}
+      }
+      speakViBrowser();
+    }
+
+    function speakVietnamese(text, customRate, onEnd) {
+      const chunks = splitTtsChunks(text, 145);
+      if (!chunks.length) { if (typeof onEnd === 'function') onEnd(); return; }
+      const token = _speechSeqToken;
+      let idx = 0;
+      const next = () => {
+        if (token !== _speechSeqToken) return;
+        if (idx >= chunks.length) { if (typeof onEnd === 'function') onEnd(); return; }
+        const c = chunks[idx++];
+        speakVietnameseChunk(c, customRate || 1.04, token, next);
+      };
+      next();
+    }
+
+    function speakBilingualSequence(segments, onSegmentChange, onComplete) {
+      stopAllSpeech();
+      const token = _speechSeqToken;
+      const list = (Array.isArray(segments) ? segments : []).filter(s => s && String(s.text || '').trim());
+      if (!list.length) {
+        if (typeof onComplete === 'function') onComplete();
+        return;
+      }
+      let i = 0;
+      const playNext = () => {
+        if (token !== _speechSeqToken) return;
+        if (i >= list.length) {
+          if (typeof onComplete === 'function') onComplete();
+          return;
+        }
+        const seg = list[i++];
+        if (typeof onSegmentChange === 'function') onSegmentChange(seg, i - 1);
+        const afterSeg = () => {
+          if (token !== _speechSeqToken) return;
+          setTimeout(playNext, seg.pauseMs || 140);
+        };
+        if (seg.lang === 'vi') {
+          speakVietnamese(seg.text, seg.rate || 1.05, afterSeg);
+        } else if (seg.lang === 'zh') {
+          speakChinese(seg.text, seg.rate || 0.94, afterSeg);
+        } else {
+          speakText(seg.text, seg.rate || 0.96, undefined, afterSeg);
+        }
+      };
+      playNext();
     }
 
     function playChineseAudioFallback(text, rate, onEnd) {

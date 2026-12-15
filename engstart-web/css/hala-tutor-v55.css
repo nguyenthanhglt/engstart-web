@@ -847,7 +847,252 @@ html.nt-dark .hala-chat-footer #ai-chat-input {
   color: #f8fafc !important;
 }
 
-html.nt-dark .hala-chat-footer #ai-chat-input::placeholder {
+/* Mode Switcher & Coach Speaking Ribbon (v56) */
+.hala-mode-switch {
+  display: inline-flex;
+  background: #f1f5f9;
+  padding: 0.22rem;
+  border-radius: 0.85rem;
+  gap: 0.22rem;
+}
+
+.hala-mode-btn {
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.65rem;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #475569;
+  transition: all 0.18s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.hala-mode-btn.is-active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.hala-speech-ribbon {
+  width: 100%;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(199, 210, 254, 0.9);
+  padding: 0.65rem 0.85rem;
+  font-size: 0.79rem;
+  line-height: 1.48;
+  color: #1e293b;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.07);
+}
+
+.hala-stage-card.is-zh .hala-speech-ribbon {
+  border-color: rgba(254, 205, 211, 0.95);
+}
+
+.hala-speech-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  margin-bottom: 0.3rem;
+}
+
+.hala-speech-tag.is-vi {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.hala-speech-tag.is-target {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.hala-stage-card.is-zh .hala-speech-tag.is-target {
+  background: #fff1f2;
+  color: #be123c;
+}
+
+/* Word-by-word Pronunciation Map (v56) */
+.hala-word-map {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+  align-items: center;
+}
+
+.hala-word-tok {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.34rem 0.68rem;
+  border-radius: 0.72rem;
+  font-size: 0.95rem;
+  font-weight: 800;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #0f172a;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.hala-word-tok:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.08);
+}
+
+.hala-word-tok.is-ok {
+  background: #ecfdf5;
+  border-color: #34d399;
+  color: #065f46;
+}
+
+.hala-word-tok.is-near {
+  background: #fffbeb;
+  border-color: #fbbf24;
+  color: #92400e;
+}
+
+.hala-word-tok.is-miss {
+  background: #fff1f2;
+  border-color: #fb7185;
+  color: #be123c;
+  text-decoration: underline wavy #f43f5e;
+  text-underline-offset: 3px;
+}
+
+.hala-step-pill {
+  padding: 0.32rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #64748b;
+  transition: all 0.16s ease;
+}
+
+.hala-step-pill.is-current {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #ffffff;
+}
+
+.hala-step-pill.is-current-zh {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #ffffff;
+}
+
+.hala-step-pill.is-passed {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+html.nt-dark .hala-mode-switch {
+  background: #0f172a !important;
+}
+
+html.nt-dark .hala-mode-btn {
+  color: #94a3b8;
+}
+
+html.nt-dark .hala-mode-btn.is-active {
+  background: #273549 !important;
+  color: #f8fafc !important;
+}
+
+html.nt-dark .hala-speech-ribbon {
+  background: rgba(15, 23, 42, 0.86) !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+html.nt-dark .hala-speech-tag.is-vi {
+  background: rgba(16, 185, 129, 0.2) !important;
+  color: #6ee7b7 !important;
+}
+
+html.nt-dark .hala-speech-tag.is-target {
+  background: rgba(99, 102, 241, 0.25) !important;
+  color: #c7d2fe !important;
+}
+
+html.nt-dark .hala-word-tok {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+html.nt-dark .hala-word-tok.is-ok {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #34d399;
+  color: #6ee7b7;
+}
+
+html.nt-dark .hala-word-tok.is-near {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #fbbf24;
+  color: #fde68a;
+}
+
+html.nt-dark .hala-word-tok.is-miss {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: #fb7185;
+  color: #fda4af;
+}
+
+html.nt-dark .hala-step-pill {
+  background: #1e293b;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+html.nt-dark .hala-step-pill.is-passed {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: #34d399;
+  color: #6ee7b7;
+}
+
+html.nt-dark .hala-chat-footer #ai-chat-input::placeholder,
+html.nt-dark .hala-chat-footer #hala-coach-input::placeholder {
   color: #94a3b8 !important;
+}
+
+html.nt-dark .hala-chat-footer #hala-coach-input {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+html.nt-dark .hala-coach-target-box {
+  background: rgba(30, 41, 59, 0.72) !important;
+  border-color: #334155 !important;
+}
+
+html.nt-dark .hala-coach-tip-box,
+html.nt-dark .hala-coach-note-box {
+  background: rgba(15, 23, 42, 0.85) !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+html.nt-dark .hala-coach-prompt-box {
+  background: rgba(15, 23, 42, 0.45) !important;
+  border-color: #334155 !important;
+}
+
+html.nt-dark .hala-coach-result-box.is-passed {
+  background: rgba(6, 78, 59, 0.34) !important;
+  border-color: rgba(52, 211, 153, 0.45) !important;
+}
+
+html.nt-dark .hala-coach-result-box.is-fix {
+  background: rgba(120, 53, 15, 0.3) !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
 }
 
