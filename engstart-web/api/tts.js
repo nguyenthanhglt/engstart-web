@@ -1,8 +1,11 @@
-// Vercel Serverless Function v65: /api/tts
+// Vercel Serverless Function v67: /api/tts
 // - mode=ipa / ipa-word / word: Giữ nguyên tuyệt đối chuẩn IPA & từ điển UK/US
-// - mode=hala: Giọng gọi thoại tự nhiên (Gemini TTS có cooldown chống đơ + không đọc nhầm prompt + Google TTS nối chunk mượt không cắt cụt ở 200 ký tự)
+// - mode=hala:
+//   * Persona 'sarcastic' (Thầy Adam): Ưu tiên ElevenLabs Adam thật (nếu có ELEVENLABS_API_KEY) -> Gemini TTS nam trầm 'Charon' (nếu có GEMINI_API_KEY) -> Google TTS song song Promise.all (kèm header X-Voice-Gender để client tự chuyển giọng Nam Adam siêu mượt)
+//   * Persona 'drama' / 'gentle': Gemini TTS nữ biểu cảm ('Leda'/'Aoede') -> Google TTS song song Promise.all
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const ELEVENLABS_ADAM_VOICE_ID = 'pNInz6obpgDQGcFmaJgB';
 
 async function fetchWikimediaMp3(filename, signal) {
   const clean = String(filename || '').replace(/[^a-zA-Z0-9._-]/g, '');
@@ -114,20 +117,26 @@ async function fetchGoogleTtsSingle(text, lang) {
   return Buffer.from(await r.arrayBuffer());
 }
 
+// Parallel chunk fetch for 3x faster multi-sentence TTS without stutter
 async function fetchGoogleTtsMp3(text, lang) {
   const chunks = splitForGoogleTts(text, 175);
   if (!chunks.length) return null;
-  const bufs = [];
-  for (const c of chunks) {
-    const b = await fetchGoogleTtsSingle(c, lang);
-    if (!b) return null;
-    bufs.push(b);
-  }
-  return { buf: Buffer.concat(bufs), ct: 'audio/mpeg' };
+  const bufs = await Promise.all(chunks.map(c => fetchGoogleTtsSingle(c, lang)));
+  if (bufs.some(b => !b)) return null;
+  return { buf: Buffer.concat(bufs), ct: 'audio/mpeg', gender: 'female', engine: 'google' };
 }
 
 const HALA_TTS_CACHE = new Map();
 let geminiTtsCooldownUntil = 0;
+let elevenCooldownUntil = 0;
+
+function putHalaCache(key, audio) {
+  if (HALA_TTS_CACHE.size >= 60) {
+    const firstKey = HALA_TTS_CACHE.keys().next().value;
+    if (firstKey) HALA_TTS_CACHE.delete(firstKey);
+  }
+  HALA_TTS_CACHE.set(key, { audio, at: Date.now() });
+}
 
 function pcmToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
   const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
@@ -150,15 +159,58 @@ function pcmToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSamp
   return Buffer.concat([header, pcmBuf]);
 }
 
+// Priority 1 for Sarcastic Adam persona: Authentic ElevenLabs Adam voice (supports VI, EN, ZH with eleven_flash_v2_5!)
+async function fetchElevenLabsAdamTts(text) {
+  const key = (process.env.ELEVENLABS_API_KEY || '').trim();
+  if (!key || Date.now() < elevenCooldownUntil) return null;
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return null;
+  const voiceId = (process.env.ELEVENLABS_ADAM_VOICE_ID || ELEVENLABS_ADAM_VOICE_ID).trim();
+  const cacheKey = `11adam|${trimmed}`;
+  const cached = HALA_TTS_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6500);
+  try {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'xi-api-key': key,
+        'Content-Type': 'application/json',
+        'Accept': 'audio/mpeg'
+      },
+      body: JSON.stringify({
+        text: trimmed,
+        model_id: 'eleven_flash_v2_5',
+        voice_settings: { stability: 0.42, similarity_boost: 0.78, style: 0.35, use_speaker_boost: true }
+      })
+    });
+    if (!r.ok) {
+      if (r.status === 401 || r.status === 402 || r.status === 429) elevenCooldownUntil = Date.now() + 120 * 1000;
+      return null;
+    }
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 256) return null;
+    const audio = { buf, ct: 'audio/mpeg', gender: 'male', engine: 'elevenlabs-adam' };
+    putHalaCache(cacheKey, audio);
+    return audio;
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  if (Date.now() < geminiTtsCooldownUntil) return null;
+  if (!apiKey || Date.now() < geminiTtsCooldownUntil) return null;
 
-  // Keep ultra-short single words snappy via fast TTS instead of burning Gemini TTS RPM or misreading prompts
   const trimmed = String(text || '').trim();
   if (trimmed.length < 4) return null;
 
+  const isAdam = personaId === 'sarcastic';
   const cacheKey = `${lang}|${personaId}|${trimmed}`;
   const cached = HALA_TTS_CACHE.get(cacheKey);
   if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
@@ -167,24 +219,25 @@ async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
   const isVi = /^vi/i.test(lang);
   const isUk = /gb|uk/i.test(lang);
 
-  // Pick a distinct, consistently warm voice per language/persona
-  const voiceName = isZh
-    ? (personaId === 'gentle' ? 'Aoede' : 'Zephyr')
-    : (isVi ? 'Aoede' : (personaId === 'drama' ? 'Puck' : 'Leda'));
+  // Adam (sarcastic) uses deep, witty male voice 'Charon' across VI / EN / ZH!
+  const voiceName = isAdam
+    ? 'Charon'
+    : (isZh
+        ? (personaId === 'gentle' ? 'Aoede' : 'Zephyr')
+        : (isVi ? 'Aoede' : (personaId === 'drama' ? 'Puck' : 'Leda')));
 
-  // IMPORTANT: Never prepend Vietnamese prose instructions directly before text (Gemini TTS may speak the instruction aloud!).
-  // Use strict systemInstruction + clean transcript text only.
-  const toneDesc = personaId === 'drama'
-    ? 'lively, playful, upbeat, warm friend'
-    : (personaId === 'gentle'
-        ? 'gentle, calm, patient, encouraging tutor'
-        : 'cheeky, witty, playfully sarcastic and teasing close friend with expressive lively intonation');
+  const toneDesc = isAdam
+    ? 'deep-voiced, witty, cheeky, playfully sarcastic male friend named Adam with expressive deadpan humor'
+    : (personaId === 'drama'
+        ? 'lively, playful, upbeat, warm female friend'
+        : 'gentle, calm, patient, encouraging female tutor');
+
   const langLabel = isZh
     ? (/tw/i.test(lang) ? 'Taiwan Mandarin Chinese' : 'Standard Mandarin Chinese')
-    : (isVi ? 'natural Southern/Northern Vietnamese' : `${isUk ? 'British' : 'American'} English`);
+    : (isVi ? 'natural Vietnamese' : `${isUk ? 'British' : 'American'} English`);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7500);
+  const timeout = setTimeout(() => controller.abort(), 7000);
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
     const r = await fetch(url, {
@@ -209,7 +262,6 @@ async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
       })
     });
     if (!r.ok) {
-      // Back off on 429 / 403 / 404 so subsequent turns fall back instantly instead of waiting every time
       if (r.status === 429 || r.status === 403 || r.status === 404) {
         geminiTtsCooldownUntil = Date.now() + 90 * 1000;
       }
@@ -228,12 +280,8 @@ async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
       outBuf = pcmToWavBuffer(rawBuf, sampleRate, 1, 16);
       outCt = 'audio/wav';
     }
-    const audio = { buf: outBuf, ct: outCt };
-    if (HALA_TTS_CACHE.size >= 60) {
-      const firstKey = HALA_TTS_CACHE.keys().next().value;
-      if (firstKey) HALA_TTS_CACHE.delete(firstKey);
-    }
-    HALA_TTS_CACHE.set(cacheKey, { audio, at: Date.now() });
+    const audio = { buf: outBuf, ct: outCt, gender: isAdam ? 'male' : 'female', engine: isAdam ? 'gemini-adam' : 'gemini' };
+    putHalaCache(cacheKey, audio);
     return audio;
   } catch (e) {
     return null;
@@ -246,6 +294,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Gender, X-Voice-Engine');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   const body = req.method === 'POST'
@@ -261,7 +310,6 @@ module.exports = async function handler(req, res) {
   const persona = String(q.persona || body.persona || 'sarcastic').trim();
 
   try {
-    // IPA requests are terminal: never substitute a word or generated speech.
     if (mode === 'ipa') {
       if (!file) return res.status(400).end('Missing IPA file');
       const controller = new AbortController();
@@ -303,7 +351,6 @@ module.exports = async function handler(req, res) {
           }
         }
       } catch (e) {
-        // Fall through to exact-accent MP3 TTS below
       } finally {
         clearTimeout(timeout);
       }
@@ -319,15 +366,29 @@ module.exports = async function handler(req, res) {
     if (!text) return res.status(400).end('Missing text');
 
     if (mode === 'hala') {
+      if (persona === 'sarcastic') {
+        const adam11 = await fetchElevenLabsAdamTts(text);
+        if (adam11) {
+          res.setHeader('Content-Type', adam11.ct);
+          res.setHeader('X-Voice-Gender', adam11.gender);
+          res.setHeader('X-Voice-Engine', adam11.engine);
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          return res.status(200).send(adam11.buf);
+        }
+      }
       const halaAudio = await fetchGeminiHalaTts(text, lang, persona);
       if (halaAudio) {
         res.setHeader('Content-Type', halaAudio.ct);
+        res.setHeader('X-Voice-Gender', halaAudio.gender);
+        res.setHeader('X-Voice-Engine', halaAudio.engine);
         res.setHeader('Cache-Control', 'public, max-age=86400');
         return res.status(200).send(halaAudio.buf);
       }
       const fallbackAudio = await fetchGoogleTtsMp3(text, lang);
       if (fallbackAudio) {
         res.setHeader('Content-Type', fallbackAudio.ct);
+        res.setHeader('X-Voice-Gender', fallbackAudio.gender);
+        res.setHeader('X-Voice-Engine', fallbackAudio.engine);
         res.setHeader('Cache-Control', 'public, max-age=86400');
         return res.status(200).send(fallbackAudio.buf);
       }

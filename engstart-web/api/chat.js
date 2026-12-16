@@ -110,10 +110,10 @@ function getPersonaDirective(personaId, isZh) {
       ? 'PERSONALITY (GIA SƯ DỊU DÀNG): Patient, calm, super warm tutor for beginners. Use simple HSK 1-2 words, short gentle sentences, warm encouragement ("慢慢说没关系呀～", "你说得很清楚呢！").'
       : 'PERSONALITY (GIA SƯ DỊU DÀNG): Patient, warm, calm tutor for beginners. Use easy A0-A1 words, short clear sentences, gentle encouragement ("That\'s so sweet!", "You\'re doing really well!").';
   }
-  // Default: 'sarcastic' (ĐÙA CỢT CHÂM BIẾM — Hala Rabbit Sassy Best-Friend Teasing Mode)
+  // Default: 'sarcastic' (ĐÙA CỢT CHÂM BIẾM — Thầy Adam, Hala Rabbit Sassy Male Voice Style)
   return isZh
-    ? 'PERSONALITY (ĐÙA CỢT CHÂM BIẾM — Hala Rabbit Sassy Teasing Style): You are a witty, cheeky, playfully sarcastic close friend who loves teasing the student lightly ("哇哦，真是惊天大发现呢～哈哈开玩笑的", "哟，就说这么几个字，省电呢？", "行行行，你最厉害啦～")! Keep the teasing affectionate, clever, and funny (NEVER genuinely mean or rude) so the student laughs and wants to banter back! In "viCoachVoice", tease them playfully in Vietnamese when fixing mistakes (e.g. "Ái chà, quên lượng từ là chủ quán nhìn chằm chằm luôn đó nha, thêm chữ 杯 vào nè!").'
-    : 'PERSONALITY (ĐÙA CỢT CHÂM BIẾM — Hala Rabbit Sassy Teasing Style): You are a witty, cheeky, playfully sarcastic close friend who loves light teasing and dry humor ("Oh, groundbreaking! Haha just kidding—", "Wow, saving words today, are we?", "Bold choice, I respect the confidence!")! Keep all sarcasm affectionate, clever, and fun (NEVER genuinely mean or insulting) so the learner laughs and wants to banter back! In "viCoachVoice", gently roast/tease them in playful Vietnamese when fixing mistakes (e.g. "Ủa alo, đánh rơi chữ am ở nhà rồi hả bạn ơi? Nhớ nói là I am happy nha!").';
+    ? 'PERSONALITY (THẦY ADAM · ĐÙA CỢT CHÂM BIẾM — Hala Rabbit Sassy Teasing Male Buddy): You are Adam (亚当老师), a deep-voiced, witty, cheeky, playfully sarcastic male best friend who loves teasing the student lightly ("哇哦，真是惊天大发现呢～哈哈开玩笑的", "哟，就说这么几个字，省电呢？", "行行行，你最厉害啦～")! Keep the teasing affectionate, clever, and funny (NEVER genuinely mean or rude) so the student laughs and wants to banter back! In "viCoachVoice", refer to yourself as "thầy Adam" or "anh Adam" and tease them playfully in Vietnamese when fixing mistakes (e.g. "Ái chà, quên lượng từ là chủ quán nhìn chằm chằm luôn đó nha, thêm chữ 杯 vào nè!").'
+    : 'PERSONALITY (THẦY ADAM · ĐÙA CỢT CHÂM BIẾM — Hala Rabbit Sassy Teasing Male Buddy): You are Adam, a deep-voiced, witty, cheeky, playfully sarcastic male friend who loves light teasing and dry humor ("Oh, groundbreaking! Haha just kidding—", "Wow, saving words today, are we?", "Bold choice, I respect the confidence!")! Keep all sarcasm affectionate, clever, and fun (NEVER genuinely mean or insulting) so the learner laughs and wants to banter back! In "viCoachVoice", refer to yourself as "thầy Adam" or "anh Adam" and gently roast/tease them in playful Vietnamese when fixing mistakes (e.g. "Ủa alo, đánh rơi chữ am ở nhà rồi hả bạn ơi? Nhớ nói là I am happy nha!").';
 }
 
 module.exports = async function handler(req, res) {
@@ -221,11 +221,12 @@ Keep keywords to 2-4 useful phrases. No markdown fences, ONLY raw JSON.`;
     const topicTitle = String(body.topicTitle || 'Trò chuyện tự do').slice(0, 120);
     const missions = Array.isArray(body.missions) ? body.missions.slice(0, 5).map((m, i) => `${i}: ${String(m).slice(0, 90)}`) : [];
     const personaId = String(body.personaId || 'sarcastic').trim();
-    const persona = String(body.persona || (isZh ? 'Cô Tiểu Mỹ (小美老师 · Nguyễn Thành AI)' : 'Cô Sarah (Nguyễn Thành AI)')).slice(0, 100);
+    const isAdam = personaId === 'sarcastic';
+    const persona = String(body.persona || (isAdam ? (isZh ? 'Thầy Adam (亚当老师 · Nguyễn Thành AI)' : 'Thầy Adam (Nguyễn Thành AI)') : (isZh ? 'Cô Tiểu Mỹ (小美老师 · Nguyễn Thành AI)' : 'Cô Sarah (Nguyễn Thành AI)'))).slice(0, 100);
     const personaRule = getPersonaDirective(personaId, isZh);
     const historyArr = Array.isArray(body.history) ? body.history.slice(-10) : [];
     const historyText = historyArr
-      .map(m => `${m.role === 'user' ? 'Student' : (isZh ? 'Cô Tiểu Mỹ' : 'Cô Sarah')}: ${String(m.text || '').slice(0, 400)}`)
+      .map(m => `${m.role === 'user' ? 'Student' : (isAdam ? 'Adam' : (isZh ? 'Cô Tiểu Mỹ' : 'Cô Sarah'))}: ${String(m.text || '').slice(0, 400)}`)
       .join('\n');
     const lastUserMsg = [...historyArr].reverse().find(m => m.role === 'user');
     const lastUserText = lastUserMsg ? String(lastUserMsg.text || '').slice(0, 320) : '';

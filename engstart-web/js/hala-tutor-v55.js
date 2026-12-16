@@ -564,32 +564,39 @@
     keyPhrases: []          // Collected golden phrases during call
   };
 
-  // ==================== v65 HIGH-QUALITY AUDIO ENGINE WITH PREFETCH & AUTO-FALLBACK ====================
+  // ==================== v67 ULTRA-SMOOTH AUDIO ENGINE (ADAM MALE VOICE + PREFETCH + WATCHDOG) ====================
   let halaSeqToken = 0;
-  let halaSharedAudio = null;
+  let halaActiveAudio = null;
+  let halaWatchdogTimer = null;
+  let halaResumeInterval = null;
   const halaBlobCache = new Map();
 
-  function ensureSharedAudio() {
-    if (!halaSharedAudio && typeof Audio !== 'undefined') {
-      halaSharedAudio = new Audio();
-      halaSharedAudio.preload = 'auto';
-    }
-    return halaSharedAudio;
+  function isAdamMode() {
+    return (hala.personaId || 'sarcastic') === 'sarcastic';
+  }
+
+  function getTutorDisplayName(isZh) {
+    if (isAdamMode()) return isZh ? 'Thầy Adam (亚当)' : 'Thầy Adam';
+    return isZh ? 'Cô Tiểu Mỹ' : 'Cô Sarah';
+  }
+
+  function getTutorShortArc(isZh) {
+    if (isAdamMode()) return isZh ? 'Adam · Tiếng Trung' : 'Adam · Tiếng Anh';
+    return isZh ? 'Tiểu Mỹ · Tiếng Trung' : 'Sarah · Tiếng Anh';
+  }
+
+  function clearAudioWatchdogs() {
+    if (halaWatchdogTimer) { clearTimeout(halaWatchdogTimer); halaWatchdogTimer = null; }
+    if (halaResumeInterval) { clearInterval(halaResumeInterval); halaResumeInterval = null; }
   }
 
   function unlockHalaAudioSafe() {
     try {
-      const a = ensureSharedAudio();
-      if (a && a.paused) {
-        a.muted = true;
-        a.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-        const p = a.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => { a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
-        } else {
-          a.muted = false;
-        }
-      }
+      const a = new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA');
+      a.muted = true;
+      const p = a.play();
+      if (p && typeof p.then === 'function') p.then(() => { a.pause(); }).catch(() => {});
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.getVoices();
     } catch (e) {}
   }
   if (typeof window !== 'undefined' && typeof window.unlockHalaAudio !== 'function') {
@@ -612,6 +619,43 @@
       .trim();
   }
 
+  function pickBrowserVoice(segLang, wantMale) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    const langCode = resolveTtsLangCode(segLang);
+
+    if (wantMale) {
+      if (segLang === 'vi') {
+        return voices.find(v => /^vi/i.test(v.lang) && /namminh|nam\b|male/i.test(v.name)) || null;
+      }
+      if (segLang === 'zh') {
+        return voices.find(v => /^zh/i.test(v.lang) && /yunxi|yunyang|yunjian|kangkang|male/i.test(v.name)) || null;
+      }
+      const want = langCode.toLowerCase();
+      return voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want && /andrew|guy|brian|ryan|adam|george|male/i.test(v.name) && /online|natural|google/i.test(v.name))
+        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en') && /andrew|guy|brian|ryan|adam|male/i.test(v.name) && /online|natural|google/i.test(v.name))
+        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en') && /david|mark|daniel|alex|george|richard|james|male/i.test(v.name))
+        || null;
+    }
+
+    if (segLang === 'vi') {
+      return voices.find(v => /^vi/i.test(v.lang) && /hoaimy|natural|google/i.test(v.name))
+        || voices.find(v => /^vi/i.test(v.lang))
+        || null;
+    }
+    if (segLang === 'zh') {
+      return voices.find(v => /^zh[-_]?(cn|hans|tw)/i.test(v.lang) && /xiaoxiao|natural|google/i.test(v.name))
+        || voices.find(v => /^zh/i.test(v.lang))
+        || null;
+    }
+    const want = langCode.toLowerCase();
+    return voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want && /google|natural|aria|jenny|sonia/i.test(v.name))
+      || voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want)
+      || voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en'))
+      || null;
+  }
+
   function prefetchHalaSegment(seg) {
     if (!seg) return Promise.resolve(null);
     const clean = cleanTtsText(seg.text);
@@ -620,30 +664,30 @@
     if (!isHttp) return Promise.resolve(null);
 
     const langCode = resolveTtsLangCode(seg.lang);
-    const persona = hala.personaId || 'casual';
+    const persona = hala.personaId || 'sarcastic';
     const key = `${langCode}|${persona}|${clean}`;
     const existing = halaBlobCache.get(key);
     if (existing) return existing;
 
     const url = `/api/tts?mode=hala&lang=${encodeURIComponent(langCode)}&persona=${encodeURIComponent(persona)}&text=${encodeURIComponent(clean.slice(0, 440))}`;
     const promise = fetch(url)
-      .then(res => {
+      .then(async res => {
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.blob();
-      })
-      .then(blob => {
+        const gender = String(res.headers.get('X-Voice-Gender') || 'female').toLowerCase();
+        const engine = String(res.headers.get('X-Voice-Engine') || 'google').toLowerCase();
+        const blob = await res.blob();
         if (!blob || blob.size < 200) return null;
-        return URL.createObjectURL(blob);
+        return { blobUrl: URL.createObjectURL(blob), gender, engine };
       })
       .catch(() => null);
 
-    if (halaBlobCache.size >= 30) {
+    if (halaBlobCache.size >= 40) {
       const oldestKey = halaBlobCache.keys().next().value;
       if (oldestKey) {
         const oldP = halaBlobCache.get(oldestKey);
         halaBlobCache.delete(oldestKey);
         if (oldP && typeof oldP.then === 'function') {
-          oldP.then(u => { if (u) try { URL.revokeObjectURL(u); } catch (_) {} });
+          oldP.then(info => { if (info && info.blobUrl) try { URL.revokeObjectURL(info.blobUrl); } catch (_) {} });
         }
       }
     }
@@ -651,57 +695,64 @@
     return promise;
   }
 
-  function speakSegmentBrowserFallback(clean, segLang, rate, token, onDone) {
+  function speakSegmentBrowserVoice(clean, segLang, rate, token, wantMale, onDone) {
     if (token !== halaSeqToken) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       onDone();
       return;
     }
+    clearAudioWatchdogs();
+    let doneCalled = false;
+    const finish = () => {
+      if (doneCalled) return;
+      doneCalled = true;
+      clearAudioWatchdogs();
+      onDone();
+    };
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(clean);
       const langCode = resolveTtsLangCode(segLang);
       u.lang = langCode === 'vi' ? 'vi-VN' : langCode;
-      u.rate = Math.max(0.7, Math.min(1.25, rate || 1.0));
-      const voices = window.speechSynthesis.getVoices() || [];
-      let picked = null;
-      if (segLang === 'vi') {
-        picked = voices.find(v => /^vi/i.test(v.lang) && /hoaimy|natural|google/i.test(v.name))
-          || voices.find(v => /^vi/i.test(v.lang));
-      } else if (segLang === 'zh') {
-        picked = voices.find(v => /^zh[-_]?(cn|hans|tw)/i.test(v.lang))
-          || voices.find(v => /^zh/i.test(v.lang));
-      } else {
-        const want = langCode.toLowerCase();
-        picked = voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want && /google|natural/i.test(v.name))
-          || voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want)
-          || voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en'));
-      }
+      u.rate = Math.max(0.75, Math.min(1.22, rate || (segLang === 'vi' ? 1.05 : 1.0)));
+      u.pitch = wantMale ? 0.9 : 1.02;
+      const picked = pickBrowserVoice(segLang, wantMale) || pickBrowserVoice(segLang, false);
       if (picked) u.voice = picked;
-      let doneCalled = false;
-      const finish = () => { if (doneCalled) return; doneCalled = true; onDone(); };
       u.onend = finish;
       u.onerror = finish;
+      // Guard against Chromium speechSynthesis silent-hang bug
+      halaResumeInterval = setInterval(() => {
+        if (token !== halaSeqToken) { clearAudioWatchdogs(); return; }
+        try {
+          if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+          else if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) finish();
+        } catch (_) {}
+      }, 1200);
+      const maxWait = Math.max(4500, Math.min(26000, clean.length * 135 + 2000));
+      halaWatchdogTimer = setTimeout(finish, maxWait);
       window.speechSynthesis.speak(u);
     } catch (e) {
-      onDone();
+      finish();
     }
   }
 
   function stopHalaLocalAudio() {
     halaSeqToken += 1;
+    clearAudioWatchdogs();
     try {
-      if (halaSharedAudio) {
-        halaSharedAudio.onended = null;
-        halaSharedAudio.onerror = null;
-        halaSharedAudio.pause();
+      if (halaActiveAudio) {
+        halaActiveAudio.onended = null;
+        halaActiveAudio.onerror = null;
+        halaActiveAudio.onloadedmetadata = null;
+        halaActiveAudio.pause();
+        halaActiveAudio = null;
       }
     } catch (e) {}
     if (typeof stopAllSpeech === 'function') stopAllSpeech();
   }
 
   const HALA_PERSONAS = [
-    { id: 'sarcastic', label: 'ĐÙA CỢT CHÂM BIẾM', short: '😏 Châm biếm', promptEn: 'Sarah (a cheeky, witty, playfully sarcastic English speaking buddy on Nguyễn Thành AI — Hala Rabbit teasing style: clever dry humor and affectionate light roasting, never mean)', promptZh: '小美老师 (风趣毒舌但超可爱的中文口语损友，爱善意吐槽调侃、自带幽默感)' },
+    { id: 'sarcastic', label: 'ĐÙA CỢT CHÂM BIẾM · ADAM', short: '😏 Adam châm biếm', promptEn: 'Adam (a deep-voiced, cheeky, witty, playfully sarcastic male English buddy on Nguyễn Thành AI — Hala Rabbit teasing style: clever dry humor and affectionate light roasting, never mean)', promptZh: '亚当老师 Adam (低沉磁性男声、风趣毒舌但超可爱的中文口语损友，爱善意吐槽调侃)' },
     { id: 'drama', label: 'VUI TÍNH HÀI HƯỚC', short: '😄 Vui tính', promptEn: 'Sarah (a witty, energetic, playful English speaking partner who reacts warmly and keeps the conversation fun)', promptZh: '小美老师 (风趣幽默、活泼开朗的中文口语伙伴，爱开玩笑互动)' },
     { id: 'gentle', label: 'GIA SƯ DỊU DÀNG', short: '🌷 Dịu dàng', promptEn: 'Teacher Sarah (a patient, calm, encouraging English tutor who speaks clearly and simply)', promptZh: '小美老师 (耐心温柔、语速清晰的中文口语导师)' }
   ];
@@ -1066,10 +1117,25 @@
     });
   }
 
+  function mergeAdjacentSegments(segments) {
+    const out = [];
+    for (const raw of (Array.isArray(segments) ? segments : [])) {
+      if (!raw || !cleanTtsText(raw.text)) continue;
+      const seg = { ...raw, text: String(raw.text).trim() };
+      const prev = out[out.length - 1];
+      // Merge consecutive segments of the SAME language (unless intentionally slowed for a single-word drill)
+      if (prev && prev.lang === seg.lang && (!seg.rate || seg.rate >= 0.85) && (!prev.rate || prev.rate >= 0.85) && (prev.text.length + seg.text.length) < 360) {
+        prev.text = `${prev.text} ${seg.text}`;
+        prev.pauseMs = seg.pauseMs || prev.pauseMs;
+      } else {
+        out.push(seg);
+      }
+    }
+    return out;
+  }
+
   function speakHalaSequence(segments, triggerAutoListen) {
-    const cleanSegs = (Array.isArray(segments) ? segments : [])
-      .filter(s => s && cleanTtsText(s.text))
-      .map(s => ({ ...s, text: String(s.text).trim() }));
+    const cleanSegs = mergeAdjacentSegments(segments);
     if (!cleanSegs.length) {
       hala.phase = 'idle';
       renderHalaTutor();
@@ -1078,6 +1144,7 @@
     clearAutoListen();
     stopHalaLocalAudio();
     const token = halaSeqToken;
+    const wantMale = isAdamMode();
 
     hala.phase = 'speaking';
     hala.liveSpeechText = cleanSegs[0].text;
@@ -1086,6 +1153,7 @@
 
     const finishAll = () => {
       if (token !== halaSeqToken) return;
+      clearAudioWatchdogs();
       if (hala.phase === 'speaking') hala.phase = 'idle';
       renderHalaTutor();
       if (triggerAutoListen && hala.handsFree && typeof state !== 'undefined' && state.mainNav === 'tutor' && !hala.showReport) {
@@ -1095,57 +1163,97 @@
           if (hala.handsFree && hala.phase === 'idle' && state.mainNav === 'tutor' && !hala.showReport) {
             startHalaMic(false);
           }
-        }, 420);
+        }, 260);
       }
     };
 
-    // Kick off prefetch for segment 0 (and segment 1 right after) so transitions have near-zero dead air!
+    // Prefetch ALL segments in parallel immediately so segment 2+ plays with 0ms network stutter!
+    const prefetched = cleanSegs.map(seg => prefetchHalaSegment(seg));
+
     let idx = 0;
     const playStep = () => {
       if (token !== halaSeqToken) return;
       if (idx >= cleanSegs.length) { finishAll(); return; }
+      const stepIdx = idx;
       const seg = cleanSegs[idx];
-      const nextSeg = cleanSegs[idx + 1] || null;
       idx += 1;
 
       hala.liveSpeechText = seg.text;
       hala.liveSpeechLang = seg.lang || 'vi';
       updateLiveRibbonDom();
 
-      // Prefetch next segment in parallel while current segment loads/plays
-      if (nextSeg) prefetchHalaSegment(nextSeg);
-
       const clean = cleanTtsText(seg.text);
       const afterSeg = () => {
         if (token !== halaSeqToken) return;
-        setTimeout(playStep, seg.pauseMs || 120);
+        clearAudioWatchdogs();
+        const gap = Math.min(80, seg.pauseMs || 60);
+        setTimeout(playStep, gap);
       };
 
-      prefetchHalaSegment(seg).then(blobUrl => {
+      prefetched[stepIdx].then(info => {
         if (token !== halaSeqToken) return;
-        if (blobUrl) {
+
+        // For Adam (sarcastic): if server returned Google's female fallback, prefer a native Browser Male Voice (0ms lag, crisp male voice!)
+        // Otherwise use server's male voice (ElevenLabs Adam / Gemini Charon) or apply warm deep-pitch tuning on MP3!
+        const hasNativeMaleVoice = wantMale ? Boolean(pickBrowserVoice(seg.lang, true)) : false;
+        if (wantMale && (!info || info.gender !== 'male') && hasNativeMaleVoice) {
+          speakSegmentBrowserVoice(clean, seg.lang, seg.rate || (seg.lang === 'vi' ? 1.04 : hala.rate), token, true, afterSeg);
+          return;
+        }
+
+        if (info && info.blobUrl) {
           try {
-            const audio = ensureSharedAudio();
-            audio.onended = null;
-            audio.onerror = null;
-            audio.pause();
-            audio.src = blobUrl;
-            audio.playbackRate = Math.max(0.7, Math.min(1.25, seg.rate || (seg.lang === 'vi' ? 1.04 : hala.rate)));
+            clearAudioWatchdogs();
+            const audio = new Audio(info.blobUrl);
+            halaActiveAudio = audio;
+            let rate = Math.max(0.72, Math.min(1.25, seg.rate || (seg.lang === 'vi' ? 1.05 : hala.rate)));
+
+            // If Adam mode fell back to Google female MP3 and browser has no native male voice, lower pitch naturally for a deep Adam timbre!
+            if (wantMale && info.gender !== 'male') {
+              try {
+                audio.preservesPitch = false;
+                audio.mozPreservesPitch = false;
+                audio.webkitPreservesPitch = false;
+                rate = Math.max(0.84, Math.min(0.91, rate * 0.88));
+              } catch (_) {}
+            }
+            audio.playbackRate = rate;
+
             let handled = false;
-            const onOk = () => { if (handled) return; handled = true; afterSeg(); };
+            const onOk = () => {
+              if (handled) return;
+              handled = true;
+              clearAudioWatchdogs();
+              if (halaActiveAudio === audio) halaActiveAudio = null;
+              afterSeg();
+            };
             const onErr = () => {
               if (handled) return;
               handled = true;
-              speakSegmentBrowserFallback(clean, seg.lang, seg.rate, token, afterSeg);
+              clearAudioWatchdogs();
+              if (halaActiveAudio === audio) halaActiveAudio = null;
+              speakSegmentBrowserVoice(clean, seg.lang, seg.rate, token, wantMale, afterSeg);
             };
+
             audio.onended = onOk;
             audio.onerror = onErr;
+            // Precision watchdog prevents audio from EVER freezing silently after turn 1
+            const baseWait = Math.max(5500, Math.min(28000, clean.length * 145 + 2200));
+            halaWatchdogTimer = setTimeout(onOk, baseWait);
+            audio.onloadedmetadata = () => {
+              if (handled || token !== halaSeqToken) return;
+              if (audio.duration && isFinite(audio.duration) && audio.duration > 0.2) {
+                clearAudioWatchdogs();
+                halaWatchdogTimer = setTimeout(onOk, Math.ceil((audio.duration / audio.playbackRate) * 1000) + 1500);
+              }
+            };
+
             const p = audio.play();
             if (p && typeof p.catch === 'function') p.catch(onErr);
             return;
           } catch (e) {}
         }
-        speakSegmentBrowserFallback(clean, seg.lang, seg.rate, token, afterSeg);
+        speakSegmentBrowserVoice(clean, seg.lang, seg.rate, token, wantMale, afterSeg);
       });
     };
 
@@ -1463,7 +1571,7 @@
         if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
       };
 
-      const finish = (spoken, conf) => {
+      const finish = (spoken, conf, errCode = '') => {
         if (delivered) return;
         delivered = true;
         clearSilenceTimer();
@@ -1475,20 +1583,20 @@
         const clean = String(spoken || '').trim();
         if (!clean) {
           hala.phase = 'idle';
-          if (hala.handsFree && !isRetryMode && typeof state !== 'undefined' && state.mainNav === 'tutor' && !hala.showReport) {
+          if (errCode !== 'aborted' && errCode !== 'not-allowed' && errCode !== 'service-not-allowed' && hala.handsFree && !isRetryMode && typeof state !== 'undefined' && state.mainNav === 'tutor' && !hala.showReport) {
             hala.noSpeechStreak += 1;
-            if (hala.noSpeechStreak < 2) {
+            if (hala.noSpeechStreak < 4) {
               renderHalaTutor();
               clearAutoListen();
               hala.autoListenTimer = setTimeout(() => {
                 if (hala.handsFree && hala.phase === 'idle' && state.mainNav === 'tutor' && !hala.showReport) {
                   startHalaMic(false);
                 }
-              }, 900);
+              }, 520);
               return;
             } else {
               hala.noSpeechStreak = 0;
-              if (typeof showToast === 'function') showToast('Chưa nghe thấy giọng nói — chạm vào khung Micro bên dưới khi bạn sẵn sàng nói nhé!');
+              if (typeof showToast === 'function') showToast('Chưa nghe thấy giọng nói — chạm vào khung Micro bên dưới để nói tiếp nhé!');
             }
           }
           if (isRetryMode) hala.retryTarget = null;
@@ -1548,11 +1656,11 @@
         } else if (code === 'no-speech' && !hala.handsFree) {
           if (typeof showToast === 'function') showToast('Chưa nghe thấy giọng nói. Hãy bấm Micro và nói gần hơn nhé!');
         }
-        finish(latestText, bestConf);
+        finish(latestText, bestConf, code);
       };
 
       rec.onend = () => {
-        finish(latestText, bestConf);
+        finish(latestText, bestConf, '');
       };
 
       rec.start();
@@ -2093,11 +2201,12 @@
 
   // ==================== RENDERERS ====================
   function renderStatusLabel(isZh) {
-    if (hala.phase === 'listening') return isZh ? 'Cô Tiểu Mỹ đang lắng nghe...' : 'Cô Sarah đang lắng nghe...';
-    if (hala.phase === 'thinking') return isZh ? 'Đang suy nghĩ câu trả lời...' : 'Đang phân tích & trả lời...';
-    if (hala.phase === 'speaking') return isZh ? 'Cô Tiểu Mỹ đang nói' : 'Cô Sarah đang nói';
+    const name = getTutorDisplayName(isZh);
+    if (hala.phase === 'listening') return `${name} đang lắng nghe...`;
+    if (hala.phase === 'thinking') return isAdamMode() ? `${name} đang nghĩ câu cà khịa...` : `${name} đang phân tích & trả lời...`;
+    if (hala.phase === 'speaking') return `${name} đang nói`;
     return hala.handsFree
-      ? 'Chế độ Rảnh tay · Đang chờ bạn'
+      ? `Đang gọi trực tiếp với ${name}`
       : (isZh ? 'Sẵn sàng gọi thoại tiếng Trung' : 'Sẵn sàng gọi thoại tiếng Anh');
   }
 
@@ -2407,6 +2516,7 @@
             </button>
             ${hala.overlayMenuOpen ? `
               <div class="hr-menu-pop">
+                <button type="button" data-hala="toggle-handsfree-overlay">${hala.handsFree ? '📞 Tự bật Micro: BẬT' : '📞 Tự bật Micro: Tắt'}</button>
                 <button type="button" data-hala="toggle-vi-coach-overlay">${hala.viVoiceCoach ? '🇻🇳 Chỉ lỗi giọng Việt: BẬT' : '🇻🇳 Chỉ lỗi giọng Việt: Tắt'}</button>
                 <button type="button" data-hala="toggle-overlay-sub">${hala.overlayShowSub ? '🙈 Ẩn phụ đề' : '👁️ Hiện phụ đề'}</button>
                 <button type="button" data-hala="toggle-accent-overlay">${isZh ? (state?.settings?.zhAccent === 'tw' ? '🇹🇼 Giọng Đài Loan' : '🇨🇳 Giọng Phổ thông') : (state?.settings?.accent === 'uk' ? '🇬🇧 Giọng Anh–Anh' : '🇺🇸 Giọng Anh–Mỹ')}</button>
@@ -2429,7 +2539,7 @@
               <path id="hrArcPath" d="M 16,10 Q 170,44 324,10" />
             </defs>
             <text fill="#F8FAFC" font-size="15.5" font-weight="800" letter-spacing="2.2" text-anchor="middle">
-              <textPath href="#hrArcPath" startOffset="50%">${isZh ? 'Tiểu Mỹ · Tiếng Trung' : 'Sarah · Tiếng Anh'}</textPath>
+              <textPath href="#hrArcPath" startOffset="50%">${esc(getTutorShortArc(isZh))}</textPath>
             </text>
           </svg>
 
@@ -2576,10 +2686,10 @@
           <div class="flex flex-wrap items-center gap-2">
             <div class="hala-lang-pill">
               <button type="button" data-hala="lang" data-val="en" class="hala-lang-btn ${!isZh ? 'is-active-en' : ''}">
-                🇬🇧 Anh · Cô Sarah
+                🇬🇧 Anh · ${isAdamMode() ? 'Thầy Adam' : 'Cô Sarah'}
               </button>
               <button type="button" data-hala="lang" data-val="zh" class="hala-lang-btn ${isZh ? 'is-active-zh' : ''}">
-                🇨🇳 Trung · Cô Tiểu Mỹ
+                🇨🇳 Trung · ${isAdamMode() ? 'Thầy Adam' : 'Cô Tiểu Mỹ'}
               </button>
             </div>
 
@@ -2849,7 +2959,7 @@
                   </div>
                 `;
               }).join('')}
-              ${ui.aiLoading ? `<div class="text-xs text-slate-400 italic pl-10 flex items-center gap-1.5">✨ ${isZh ? 'Cô Tiểu Mỹ đang nghe và chấm câu...' : 'Cô Sarah đang phân tích & trả lời...'}</div>` : ''}
+              ${ui.aiLoading ? `<div class="text-xs text-slate-400 italic pl-10 flex items-center gap-1.5">✨ ${esc(getTutorDisplayName(isZh))} đang phân tích &amp; trả lời...</div>` : ''}
             </div>
 
             <!-- Rescue Suggestions + Input Bar -->
@@ -3090,7 +3200,27 @@
       hala.focusOverlay = !hala.focusOverlay;
       hala.overlayMenuOpen = false;
       hala.overlayShowHints = false;
-      if (hala.focusOverlay) hala.callStartedAt = Date.now();
+      if (hala.focusOverlay) {
+        // Auto-enable continuous hands-free calling inside fullscreen call screen so it NEVER stops silent after 1 turn!
+        hala.handsFree = true;
+        hala.noSpeechStreak = 0;
+        ui.aiAutoSpeak = true;
+        hala.callStartedAt = Date.now();
+        renderHalaTutor();
+      } else {
+        hala.handsFree = false;
+        stopTutorMedia(true);
+        renderHalaTutor();
+      }
+      return;
+    }
+    if (act === 'toggle-handsfree-overlay') {
+      hala.handsFree = !hala.handsFree;
+      hala.noSpeechStreak = 0;
+      hala.overlayMenuOpen = false;
+      if (typeof showToast === 'function') {
+        showToast(hala.handsFree ? '📞 Đã bật tự động mở Micro sau mỗi câu trả lời!' : 'Đã tắt tự động mở Micro.');
+      }
       renderHalaTutor();
       return;
     }
