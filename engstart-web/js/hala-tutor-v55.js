@@ -20,14 +20,14 @@
         title: 'Làm quen & Trò chuyện',
         short: 'Làm quen',
         level: 'A0 · Dễ nhất',
-        roleDesc: 'Thỏ Sarah muốn kết bạn và hỏi thăm ngày hôm nay của bạn.',
+        roleDesc: 'Cô Sarah muốn kết bạn và hỏi thăm ngày hôm nay của bạn.',
         missions: [
           { label: 'Chào & giới thiệu tên của bạn', kw: /\b(hi|hello|hey|name|call me|i'm|i am|nice to meet)\b/i },
           { label: 'Chia sẻ sở thích hoặc công việc', kw: /\b(like|love|enjoy|hobby|work|job|study|music|movie|coffee|travel|read|play)\b/i },
-          { label: 'Hỏi lại Thỏ Sarah 1 câu', kw: /(\?|how about you|what about you|and you|do you|are you|where are)/i }
+          { label: 'Hỏi lại Cô Sarah 1 câu', kw: /(\?|how about you|what about you|and you|do you|are you|where are)/i }
         ],
         greeting: "Hi there! I'm Hala Sarah, your English buddy! What's your name, and how are you feeling today?",
-        greetingVi: "Chào bạn! Mình là Thỏ Sarah, người bạn luyện nói tiếng Anh của bạn! Bạn tên là gì và hôm nay bạn cảm thấy thế nào?",
+        greetingVi: "Chào bạn! Mình là Cô Sarah, người bạn luyện nói tiếng Anh của bạn! Bạn tên là gì và hôm nay bạn cảm thấy thế nào?",
         suggestions: [
           { text: "Hi Sarah! I'm Minh, and I feel great today!", vi: "Chào Sarah! Mình là Minh, hôm nay mình thấy rất tuyệt!" },
           { text: "Hello! My name is Linh. I'm a bit tired, how about you?", vi: "Xin chào! Mình tên Linh. Mình hơi mệt chút, còn bạn?" },
@@ -72,7 +72,7 @@
         title: 'Gọi đồ uống ở quán cà phê',
         short: 'Quán cà phê',
         level: 'A0 · Đời sống',
-        roleDesc: 'Thỏ Sarah đóng vai nhân viên pha chế thân thiện tại Hala Cafe.',
+        roleDesc: 'Cô Sarah đóng vai nhân viên pha chế thân thiện tại Hala Cafe.',
         missions: [
           { label: 'Gọi 1 loại đồ uống bạn thích', kw: /\b(coffee|tea|latte|matcha|juice|water|espresso|cappuccino|order|have|drink|menu)\b/i },
           { label: 'Chọn đường/đá hoặc gọi thêm bánh', kw: /\b(ice|iced|hot|sugar|milk|sweet|less|no|black|cake|croissant|bread|pastry|size|large|medium)\b/i },
@@ -124,7 +124,7 @@
         title: 'Du lịch & Hỏi đường',
         short: 'Hỏi đường',
         level: 'A1 · Du lịch',
-        roleDesc: 'Thỏ Sarah là người dân địa phương nhiệt tình chỉ đường cho bạn.',
+        roleDesc: 'Cô Sarah là người dân địa phương nhiệt tình chỉ đường cho bạn.',
         missions: [
           { label: 'Hỏi đường đến 1 địa điểm', kw: /\b(where|how do i get|looking for|station|hotel|airport|museum|restaurant|mall|bank|bus|way)\b/i },
           { label: 'Hỏi khoảng cách hoặc cách đi lại', kw: /\b(far|walk|taxi|bus|train|minutes|long|close|near|left|right|straight)\b/i },
@@ -166,7 +166,7 @@
         title: 'Luyện nói IELTS Part 1',
         short: 'IELTS Part 1',
         level: 'B1 · Luyện thi',
-        roleDesc: 'Giám khảo Thỏ Sarah luyện phản xạ IELTS Speaking nhẹ nhàng, không áp lực.',
+        roleDesc: 'Giám khảo Cô Sarah luyện phản xạ IELTS Speaking nhẹ nhàng, không áp lực.',
         missions: [
           { label: 'Giới thiệu quê hương / nơi bạn đang sống', kw: /\b(live|city|hometown|vietnam|quiet|busy|peaceful|place|area|town|beautiful)\b/i },
           { label: 'Nói về thói quen cuối tuần', kw: /\b(weekend|usually|often|relax|hang out|family|friends|morning|coffee|exercise|cook)\b/i },
@@ -208,7 +208,7 @@
         title: 'Phỏng vấn xin việc',
         short: 'Phỏng vấn',
         level: 'A2 · Công sở',
-        roleDesc: 'Luyện trả lời 3 câu hỏi phỏng vấn phổ biến nhất cùng Thỏ Sarah.',
+        roleDesc: 'Luyện trả lời 3 câu hỏi phỏng vấn phổ biến nhất cùng Cô Sarah.',
         missions: [
           { label: 'Giới thiệu bản thân & kinh nghiệm', kw: /\b(name|experience|work|years|background|graduated|currently|role|job|sales|design|tech|teacher|student)\b/i },
           { label: 'Nêu ít nhất 1 điểm mạnh của bạn', kw: /\b(strong|strength|skill|teamwork|communication|fast|learner|hard-working|problem|organized|calm|creative)\b/i },
@@ -246,18 +246,18 @@
       },
       {
         id: 'free_talk',
-        icon: '🐰',
-        title: 'Tâm sự tự do với Thỏ Hala',
+        icon: '✨',
+        title: 'Tâm sự tự do với Cô giáo AI',
         short: 'Tâm sự tự do',
         level: 'Mọi trình độ',
         roleDesc: 'Nói chuyện bất cứ chủ đề gì bạn thích — không sợ sai, cứ tự nhiên mở lời!',
         missions: [
           { label: 'Kể cảm xúc / ngày hôm nay của bạn', kw: /\b(today|feel|good|great|happy|tired|busy|fine|okay|nice|bad|stressed|excited)\b/i },
           { label: 'Chia sẻ 1 chủ đề yêu thích (đồ ăn, phim, dự định)', kw: /\b(food|eat|coffee|movie|music|travel|book|work|study|plan|tomorrow|weekend|love|like)\b/i },
-          { label: 'Đặt 1 câu hỏi cho Thỏ Hala', kw: /(\?|what|how|do you|can you|why|where|who)/i }
+          { label: 'Đặt 1 câu hỏi cho Cô giáo AI', kw: /(\?|what|how|do you|can you|why|where|who)/i }
         ],
         greeting: "Hey friend! I'm all ears today! How's your day going — anything fun or tiring happening?",
-        greetingVi: "Chào bạn thân! Hôm nay Thỏ Hala vểnh tai lắng nghe bạn đây! Ngày hôm nay của bạn thế nào — có chuyện gì vui hay mệt không?",
+        greetingVi: "Chào bạn thân! Hôm nay Cô giáo AI vểnh tai lắng nghe bạn đây! Ngày hôm nay của bạn thế nào — có chuyện gì vui hay mệt không?",
         suggestions: [
           { text: "Today was busy, but I feel happy now!", vi: "Hôm nay hơi bận nhưng giờ mình thấy vui rồi!" },
           { text: "I feel pretty good! Let's talk about delicious food.", vi: "Mình thấy khá ổn! Tụi mình nói về đồ ăn ngon đi." },
@@ -293,7 +293,7 @@
         title: 'Chào hỏi & Làm quen',
         short: 'Làm quen',
         level: 'HSK 1 · Dễ nhất',
-        roleDesc: 'Thỏ Tiểu Mỹ (小美兔) giúp bạn vượt ngại, mở lời tiếng Trung từ câu đầu tiên.',
+        roleDesc: 'Cô Tiểu Mỹ (小美兔) giúp bạn vượt ngại, mở lời tiếng Trung từ câu đầu tiên.',
         missions: [
           { label: 'Chào & giới thiệu tên của bạn', kw: /(你好|您好|我叫|我是|ni hao|nihao|wo jiao|wo shi|tên)/i },
           { label: 'Nói bạn là người Việt hoặc học bao lâu', kw: /(越南|学习|刚开始|个月|年|喜欢中文|yuenan|xuexi|zhongwen)/i },
@@ -301,7 +301,7 @@
         ],
         greeting: '你好！我是小美兔老师！很高兴认识你，请问你叫什么名字？',
         greetingPinyin: 'Nǐ hǎo! Wǒ shì Xiǎoměi tù lǎoshī! Hěn gāoxìng rènshi nǐ, qǐngwèn nǐ jiào shénme míngzi?',
-        greetingVi: 'Xin chào! Cô là Thỏ Tiểu Mỹ! Rất vui được làm quen với bạn, xin hỏi bạn tên là gì?',
+        greetingVi: 'Xin chào! Cô là Cô Tiểu Mỹ! Rất vui được làm quen với bạn, xin hỏi bạn tên là gì?',
         suggestions: [
           { zh: '你好老师！我叫 Minh。', pinyin: 'Nǐ hǎo lǎoshī! Wǒ jiào Minh.', vi: 'Chào cô! Em tên Minh.' },
           { zh: '很高兴认识你！我是越南人。', pinyin: 'Hěn gāoxìng rènshi nǐ! Wǒ shì Yuènán rén.', vi: 'Rất vui được gặp cô! Em là người Việt Nam.' },
@@ -495,7 +495,7 @@
       },
       {
         id: 'zh-free',
-        icon: '🐰',
+        icon: '✨',
         title: 'Tám chuyện tự do với Tiểu Mỹ',
         short: 'Tám chuyện',
         level: 'Mọi trình độ',
@@ -503,7 +503,7 @@
         missions: [
           { label: 'Kể tâm trạng hôm nay', kw: /(今天|开心|累|忙|很好|不错|jintian|kaixin|lei|mang|hen hao)/i },
           { label: 'Nói về món ăn hoặc nơi muốn đi', kw: /(吃|喝|美食|旅游|北京|上海|河粉|奶茶|咖啡|chi|he|lvyou)/i },
-          { label: 'Hỏi lại Thỏ Tiểu Mỹ 1 câu', kw: /(吗|呢|什么|怎么|\?|？)/i }
+          { label: 'Hỏi lại Cô Tiểu Mỹ 1 câu', kw: /(吗|呢|什么|怎么|\?|？)/i }
         ],
         greeting: '哈喽朋友！今天过得怎么样？有什么开心或者想聊的事吗？',
         greetingPinyin: 'Hālóu péngyou! Jīntiān guò de zěnmeyàng? Yǒu shénme kāixīn huòzhě xiǎng liáo de shì ma?',
@@ -536,11 +536,11 @@
     phase: 'idle',          // 'idle' | 'listening' | 'thinking' | 'speaking'
     emotion: 'happy',       // 'happy' | 'excited' | 'thinking' | 'encouraging' | 'surprised'
     handsFree: false,       // Auto-listen right after Rabbit finishes speaking
-    focusOverlay: false,    // Fullscreen Hala Rabbit Call UI
+    focusOverlay: false,    // Fullscreen Nguyễn Thành AI Call UI
     subtitleMode: 'full',   // 'full' | 'target_only' | 'blind'
     rate: 1.0,              // 0.75 | 1.0 | 1.15
     liveInterim: '',        // Live speech-to-text preview while user speaks
-    liveSpeechText: '',     // Current text Hala Rabbit is speaking aloud
+    liveSpeechText: '',     // Current text Nguyễn Thành AI is speaking aloud
     liveSpeechLang: 'vi',   // 'vi' | 'en' | 'zh'
     coachLessonId: null,
     coachStepIdx: 0,
@@ -557,16 +557,16 @@
     noSpeechStreak: 0,
     autoListenTimer: null,
     timerInterval: null,
-    personaId: 'casual',    // 'casual' (THỎ ĐỜI THƯỜNG) | 'drama' (NỮ HOÀNG KỊCH TÍNH) | 'gentle' (GIA SƯ DỊU DÀNG)
-    overlayShowSub: false,  // Clean minimal Hala Rabbit look by default; tap ⋮ to show subtitles
+    personaId: 'casual',    // 'casual' (BẠN BÈ TỰ NHIÊN) | 'drama' (VUI TÍNH HÀI HƯỚC) | 'gentle' (GIA SƯ DỊU DÀNG)
+    overlayShowSub: true,   // Hiện phụ đề gọn mặc định để dễ theo dõi; bấm ⋮ để ẩn nếu muốn
     overlayMenuOpen: false,
     keyPhrases: []          // Collected golden phrases during call
   };
 
   const HALA_PERSONAS = [
-    { id: 'casual', label: 'THỎ ĐỜI THƯỜNG', promptEn: 'Hala Rabbit (chill, cool, everyday best friend wearing sunglasses & headphones, super casual and fun)', promptZh: 'Hala Rabbit 小美兔 (轻松酷酷的日常好朋友，幽默自然)' },
-    { id: 'drama', label: 'NỮ HOÀNG KỊCH TÍNH', promptEn: 'Drama Queen Hala Rabbit (hilarious, super expressive, playful, dramatic gasps like "OMG no way!!", fun gossip buddy)', promptZh: '戏剧女王兔子 (超级夸张搞笑、爱惊叹“天呐不会吧！”，超有趣的好闺蜜)' },
-    { id: 'gentle', label: 'GIA SƯ DỊU DÀNG', promptEn: 'Gentle Hala Rabbit Tutor (warm, patient, encouraging speaking buddy who speaks clearly and simply)', promptZh: '温柔兔子导师 (耐心温暖、语速清晰、鼓励式陪伴对话)' }
+    { id: 'casual', label: 'BẠN BÈ TỰ NHIÊN', promptEn: 'Sarah (a warm, relaxed, friendly English speaking partner on Nguyễn Thành AI, casual and easygoing)', promptZh: '小美老师 (温柔轻松的日常中文口语伙伴，自然亲切)' },
+    { id: 'drama', label: 'VUI TÍNH HÀI HƯỚC', promptEn: 'Sarah (a witty, energetic, playful English speaking partner who reacts warmly and keeps the conversation fun)', promptZh: '小美老师 (风趣幽默、活泼开朗的中文口语伙伴，爱开玩笑互动)' },
+    { id: 'gentle', label: 'GIA SƯ DỊU DÀNG', promptEn: 'Teacher Sarah (a patient, calm, encouraging English tutor who speaks clearly and simply)', promptZh: '小美老师 (耐心温柔、语速清晰的中文口语导师)' }
   ];
 
   function getActivePersona(isZh) {
@@ -583,59 +583,16 @@
 
   function renderHalaCoolRabbitSvg(phase) {
     const isSpeaking = phase === 'speaking';
+    const userMascot = (typeof state !== 'undefined' && state.profile && state.profile.emojiAvatar) || '';
     return `
-      <svg class="hr-rabbit-svg" viewBox="0 0 220 230" role="img" aria-label="Hala Rabbit">
-        <!-- Headphone Band -->
-        <path d="M44 128 C44 68, 176 68, 176 128" fill="none" stroke="#1E293B" stroke-width="11" stroke-linecap="round"/>
-        <path d="M48 126 C48 73, 172 73, 172 126" fill="none" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
-
-        <!-- Left Ear -->
-        <g class="hr-ear-l">
-          <path d="M84 82 C70 28, 74 10, 90 12 C104 14, 108 42, 102 82 Z" fill="#F5E9D6" stroke="#1E293B" stroke-width="4.5" stroke-linejoin="round"/>
-          <path d="M87 74 C79 38, 82 22, 90 23 C97 24, 99 44, 96 74 Z" fill="#F4A9A8"/>
-        </g>
-        <!-- Right Ear -->
-        <g class="hr-ear-r">
-          <path d="M136 82 C150 28, 146 10, 130 12 C116 14, 112 42, 118 82 Z" fill="#F5E9D6" stroke="#1E293B" stroke-width="4.5" stroke-linejoin="round"/>
-          <path d="M133 74 C141 38, 138 22, 130 23 C123 24, 121 44, 124 74 Z" fill="#F4A9A8"/>
-        </g>
-
-        <!-- Headphone Ear Cups -->
-        <rect x="26" y="108" width="22" height="52" rx="11" fill="#334155" stroke="#1E293B" stroke-width="4"/>
-        <rect x="30" y="116" width="8" height="36" rx="4" fill="#64748B" opacity="0.65"/>
-        <rect x="172" y="108" width="22" height="52" rx="11" fill="#334155" stroke="#1E293B" stroke-width="4"/>
-        <rect x="182" y="116" width="8" height="36" rx="4" fill="#64748B" opacity="0.65"/>
-
-        <!-- Rabbit Face -->
-        <ellipse cx="110" cy="136" rx="64" ry="56" fill="#F5E9D6" stroke="#1E293B" stroke-width="4.5"/>
-
-        <!-- Cool Sunglasses -->
-        <g class="hr-glasses">
-          <path d="M52 114 L168 114" stroke="#0F172A" stroke-width="5" stroke-linecap="round"/>
-          <path d="M56 112 L104 112 C106 135, 96 147, 79 147 C62 147, 54 134, 56 112 Z" fill="#111827" stroke="#0F172A" stroke-width="3.5"/>
-          <path d="M116 112 L164 112 C166 134, 158 147, 141 147 C124 147, 114 135, 116 112 Z" fill="#111827" stroke="#0F172A" stroke-width="3.5"/>
-          <!-- Lens sheen -->
-          <path d="M64 118 L76 118 L66 139 L59 139 Z" fill="#FFFFFF" opacity="0.16"/>
-          <path d="M124 118 L136 118 L126 139 L119 139 Z" fill="#FFFFFF" opacity="0.16"/>
-        </g>
-
-        <!-- Nose -->
-        <path d="M103 151 Q110 147 117 151 Q110 159 103 151 Z" fill="#1E293B"/>
-
-        <!-- Mouth: Open happy talking vs Chill smile -->
-        ${isSpeaking ? `
-          <g class="hr-mouth-talk">
-            <path d="M110 156 L110 164" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/>
-            <path d="M90 162 Q110 172 130 162 Q125 182 110 182 Q95 182 90 162 Z" fill="#1E293B"/>
-            <ellipse cx="110" cy="176" rx="9" ry="5" fill="#F87171"/>
-          </g>
-        ` : `
-          <g class="hr-mouth-idle">
-            <path d="M110 156 L110 166" stroke="#1E293B" stroke-width="3.8" stroke-linecap="round"/>
-            <path d="M93 164 Q101 175 110 166 Q119 175 127 164" fill="none" stroke="#1E293B" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
-          </g>
-        `}
-      </svg>
+      <div class="nt-voice-orb ${isSpeaking ? 'is-speaking' : 'is-listening'}" role="img" aria-label="Nguyễn Thành AI">
+        <div class="nt-orb-ring nt-orb-ring-outer"></div>
+        <div class="nt-orb-ring nt-orb-ring-inner"></div>
+        <div class="nt-orb-core">
+          <img src="./assets/logo-nt.png?v=43logo" alt="Nguyễn Thành" class="nt-orb-logo" />
+        </div>
+        ${userMascot ? `<span class="nt-orb-mascot" title="Linh vật đồng hành của bạn">${esc(userMascot)}</span>` : ''}
+      </div>
     `;
   }
 
@@ -687,115 +644,17 @@
 
   // ==================== ANIMATED HALA RABBIT SVG ====================
   function renderHalaRabbitSvg(isZh, phase, emotion) {
-    const isExcited = emotion === 'excited' || emotion === 'happy';
-    const isThinking = phase === 'thinking' || emotion === 'thinking';
-    const isListening = phase === 'listening';
-    const bowColor = isZh ? '#f43f5e' : '#6366f1';
-    const bowLight = isZh ? '#fda4af' : '#a5b4fc';
-    const earInner = isZh ? '#fecdd3' : '#fbcfe8';
-
-    const eyesMarkup = (isExcited && phase === 'idle') || emotion === 'excited'
-      ? `
-        <path d="M47 78 Q53 71 59 78" fill="none" stroke="#1e293b" stroke-width="3.2" stroke-linecap="round"/>
-        <path d="M81 78 Q87 71 93 78" fill="none" stroke="#1e293b" stroke-width="3.2" stroke-linecap="round"/>
-      `
-      : isThinking
-      ? `
-        <circle cx="53" cy="76" r="5.2" fill="#1e293b"/>
-        <circle cx="55" cy="74" r="1.8" fill="#ffffff"/>
-        <circle cx="87" cy="76" r="5.2" fill="#1e293b"/>
-        <circle cx="89" cy="74" r="1.8" fill="#ffffff"/>
-        <path d="M46 68 L58 66" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>
-        <path d="M82 66 L94 68" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>
-      `
-      : `
-        <circle cx="53" cy="77" r="${isListening ? '6' : '5.4'}" fill="#1e293b"/>
-        <circle cx="51" cy="75" r="2.1" fill="#ffffff"/>
-        <circle cx="55.5" cy="79.5" r="1" fill="#ffffff" opacity="0.8"/>
-        <circle cx="87" cy="77" r="${isListening ? '6' : '5.4'}" fill="#1e293b"/>
-        <circle cx="85" cy="75" r="2.1" fill="#ffffff"/>
-        <circle cx="89.5" cy="79.5" r="1" fill="#ffffff" opacity="0.8"/>
-      `;
-
-    const accessoryMarkup = isZh
-      ? `
-        <!-- Cute cherry blossom hairclip for Xiaomei Rabbit -->
-        <g transform="translate(88 46)">
-          <circle cx="0" cy="-6" r="4.5" fill="#fb7185"/>
-          <circle cx="5.7" cy="-1.8" r="4.5" fill="#fb7185"/>
-          <circle cx="3.5" cy="4.8" r="4.5" fill="#fb7185"/>
-          <circle cx="-3.5" cy="4.8" r="4.5" fill="#fb7185"/>
-          <circle cx="-5.7" cy="-1.8" r="4.5" fill="#fb7185"/>
-          <circle cx="0" cy="0" r="3" fill="#fde047"/>
-        </g>
-      `
-      : `
-        <!-- Cute scholar glasses + bow for Hala Sarah -->
-        <g opacity="0.9">
-          <circle cx="53" cy="77" r="10.5" fill="none" stroke="#4f46e5" stroke-width="2.1"/>
-          <circle cx="87" cy="77" r="10.5" fill="none" stroke="#4f46e5" stroke-width="2.1"/>
-          <path d="M63.5 77 Q70 74.5 76.5 77" fill="none" stroke="#4f46e5" stroke-width="2"/>
-        </g>
-        <g transform="translate(46 47) rotate(-14)">
-          <path d="M0 0 L-10 -6 L-8 6 Z" fill="${bowColor}"/>
-          <path d="M0 0 L10 -6 L8 6 Z" fill="${bowColor}"/>
-          <circle cx="0" cy="0" r="3.4" fill="${bowLight}"/>
-        </g>
-      `;
-
+    const isSpeaking = phase === 'speaking';
+    const userMascot = (typeof state !== 'undefined' && state.profile && state.profile.emojiAvatar) || '';
     return `
-      <svg class="hala-rabbit-svg" viewBox="0 0 140 140" role="img" aria-label="${isZh ? 'Thỏ Tiểu Mỹ AI' : 'Thỏ Hala Sarah AI'}">
-        <defs>
-          <radialGradient id="halaFur_${isZh ? 'z' : 'e'}" cx="50%" cy="38%" r="60%">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="100%" stop-color="#f8fafc"/>
-          </radialGradient>
-        </defs>
-        <!-- Soft base shadow -->
-        <ellipse cx="70" cy="129" rx="34" ry="7" fill="rgba(15,23,42,0.09)"/>
-        <!-- Left Ear -->
-        <g class="hala-ear-l">
-          <ellipse cx="50" cy="31" rx="12" ry="27" transform="rotate(-9 50 31)" fill="url(#halaFur_${isZh ? 'z' : 'e'})" stroke="#e2e8f0" stroke-width="2"/>
-          <ellipse cx="50" cy="33" rx="6.2" ry="18" transform="rotate(-9 50 33)" fill="${earInner}"/>
-        </g>
-        <!-- Right Ear -->
-        <g class="hala-ear-r">
-          <ellipse cx="90" cy="31" rx="12" ry="27" transform="rotate(9 90 31)" fill="url(#halaFur_${isZh ? 'z' : 'e'})" stroke="#e2e8f0" stroke-width="2"/>
-          <ellipse cx="90" cy="33" rx="6.2" ry="18" transform="rotate(9 90 33)" fill="${earInner}"/>
-        </g>
-        <!-- Neck / Collar -->
-        <path d="M46 112 Q70 127 94 112 L97 125 Q70 135 43 125 Z" fill="${bowColor}" opacity="0.92"/>
-        <circle cx="70" cy="121" r="4" fill="#fef08a"/>
-        <!-- Head -->
-        <ellipse cx="70" cy="82" rx="41" ry="35" fill="url(#halaFur_${isZh ? 'z' : 'e'})" stroke="#e2e8f0" stroke-width="2.2"/>
-        <!-- Soft Hair Tuft -->
-        <path d="M62 49 Q70 42 76 49 Q70 53 62 49 Z" fill="#ffffff"/>
-        <!-- Cheeks -->
-        <ellipse cx="41" cy="89" rx="7.5" ry="4.5" fill="#fda4af" opacity="0.58"/>
-        <ellipse cx="99" cy="89" rx="7.5" ry="4.5" fill="#fda4af" opacity="0.58"/>
-        <!-- Eyes -->
-        <g class="hala-eye-group">
-          ${eyesMarkup}
-        </g>
-        <!-- Cute Nose -->
-        <ellipse cx="70" cy="87" rx="4.2" ry="3" fill="#fb7185"/>
-        <!-- Idle Mouth -->
-        <g class="hala-mouth-idle">
-          <path d="M63 93 Q66.5 98 70 93 Q73.5 98 77 93" fill="none" stroke="#475569" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-        </g>
-        <!-- Speaking Mouth (Lip-sync animated) -->
-        <g class="hala-mouth-speaking">
-          <ellipse cx="70" cy="96" rx="7" ry="6.2" fill="#e11d48"/>
-          <ellipse cx="70" cy="99" rx="4.2" ry="2.4" fill="#fda4af"/>
-        </g>
-        ${accessoryMarkup}
-        ${isThinking ? `<text x="112" y="54" font-size="16">💭</text>` : ''}
-        ${emotion === 'excited' && phase !== 'thinking' ? `<text x="108" y="60" font-size="14">✨</text>` : ''}
-      </svg>
+      <div class="nt-stage-orb ${isZh ? 'is-zh' : 'is-en'} ${isSpeaking ? 'is-speaking' : ''}" role="img" aria-label="${isZh ? 'Cô Tiểu Mỹ · Nguyễn Thành AI' : 'Cô Sarah · Nguyễn Thành AI'}">
+        <img src="./assets/logo-nt.png?v=43logo" alt="Nguyễn Thành AI" class="nt-stage-logo" />
+        <span class="nt-stage-badge">${isZh ? '中' : 'EN'}</span>
+        ${userMascot ? `<span class="nt-stage-mascot" aria-hidden="true">${esc(userMascot)}</span>` : ''}
+      </div>
     `;
   }
 
-  // ==================== OFFLINE SMART HALA FEEDBACK & COACHING ====================
   function analyzeUserUtteranceOffline(clean, isZh, sc, speechConfidence) {
     const t = String(clean || '').trim();
     const lower = t.toLowerCase();
@@ -897,7 +756,7 @@
         tip = 'Đúng ngữ pháp rồi! Thêm "请" (làm ơn) hoặc "谢谢" (cảm ơn) ở cuối sẽ nghe cực kỳ lịch sự.';
         grammar = 92; natural = 86;
       } else if (/^[a-zA-Z\s,.'!?]+$/.test(t) && t.length > 2) {
-        tip = 'Bạn đang dùng Pinyin — rất tốt cho người mới! Bấm Micro để luyện phát âm 4 thanh điệu cùng Thỏ Tiểu Mỹ nhé.';
+        tip = 'Bạn đang dùng Pinyin — rất tốt cho người mới! Bấm Micro để luyện phát âm 4 thanh điệu cùng Cô Tiểu Mỹ nhé.';
         grammar = 85; natural = 84;
       } else {
         grammar = 93; natural = 90;
@@ -1010,7 +869,7 @@
     tags.forEach(t => {
       if (hala.liveSpeechLang === 'vi') {
         t.className = 'hala-speech-ribbon-tag hala-speech-tag is-vi';
-        t.textContent = '🇻🇳 Cô Thỏ đang nói tiếng Việt';
+        t.textContent = '🇻🇳 Cô giáo AI đang nói tiếng Việt';
       } else {
         t.className = 'hala-speech-ribbon-tag hala-speech-tag is-target';
         t.textContent = isZh ? '🇨🇳 Mẫu tiếng Trung' : '🇬🇧 Mẫu tiếng Anh';
@@ -1041,7 +900,7 @@
           if (hala.handsFree && hala.phase === 'idle' && state.mainNav === 'tutor' && !hala.showReport) {
             startHalaMic(false);
           }
-        }, 520);
+        }, 680);
       }
     };
 
@@ -1432,6 +1291,7 @@
       hala.phase = 'idle';
       ui.isListening = false;
       ui.speechListening = false;
+      renderHalaTutor();
       ui.activeRecognition = null;
       if (typeof showToast === 'function') showToast('Không thể khởi động Micro lúc này.');
       renderHalaTutor();
@@ -1574,7 +1434,7 @@
     if (!isZh && /tiếng trung|hoc trung|tieng trung|ni hao|nihao|[\u4e00-\u9fff]/i.test(clean)) {
       ui.aiLang = 'zh';
       initHalaScenario(HALA_SCENARIOS.zh[0].id, true);
-      if (typeof showToast === 'function') showToast('Đã chuyển sang Thỏ Tiểu Mỹ (Tiếng Trung) cho bạn rồi nhé!');
+      if (typeof showToast === 'function') showToast('Đã chuyển sang Cô Tiểu Mỹ (Tiếng Trung) cho bạn rồi nhé!');
       return;
     }
 
@@ -1620,7 +1480,7 @@
               : Math.max(55, Math.min(100, Number(replyObj.scores.clarity) || uMsg.scores.clarity))
           };
         }
-        if (uMsg.betterWay) addGoldenPhrase({ text: uMsg.betterWay, pinyin: uMsg.betterPinyin || '', vi: 'Câu nâng cấp từ Thỏ Hala' });
+        if (uMsg.betterWay) addGoldenPhrase({ text: uMsg.betterWay, pinyin: uMsg.betterPinyin || '', vi: 'Câu nâng cấp từ Cô giáo AI' });
       }
 
       if (replyObj.keyPhrase) addGoldenPhrase(replyObj.keyPhrase);
@@ -1682,7 +1542,7 @@
 
     const allowAi = !(typeof state !== 'undefined' && state.settings && state.settings.allowAi === false);
     if (!allowAi && typeof showToast === 'function') {
-      showToast('Đang tắt gửi nội dung cho AI trong Cài đặt → dùng Thỏ Hala ngoại tuyến.');
+      showToast('Đang tắt gửi nội dung cho AI trong Cài đặt → dùng Cô giáo AI ngoại tuyến.');
     }
 
     // Priority 1: Shared Vercel Proxy (/api/chat)
@@ -1703,7 +1563,7 @@
         if (res.ok) {
           if (typeof serverAiEnabled !== 'undefined') serverAiEnabled = true;
           const parsed = await res.json();
-          finishWithReply(parsed, isZh ? 'Gọi thoại Thỏ Tiểu Mỹ (+10 XP)' : 'Gọi thoại Thỏ Hala (+10 XP)');
+          finishWithReply(parsed, isZh ? 'Gọi thoại Cô Tiểu Mỹ (+10 XP)' : 'Gọi thoại Cô giáo AI (+10 XP)');
           return;
         } else if (res.status === 404 || res.status === 503) {
           serverAiEnabled = false;
@@ -1717,11 +1577,11 @@
     const apiKey = allowAi && typeof getActiveGeminiKey === 'function' ? getActiveGeminiKey() : '';
     if (apiKey) {
       try {
-        const historyText = ui.aiMessages.slice(-8).map(m => `${m.role === 'user' ? 'Student' : 'Hala Rabbit'}: ${m.text || m.en}`).join('\n');
+        const historyText = ui.aiMessages.slice(-8).map(m => `${m.role === 'user' ? 'Student' : 'Nguyễn Thành AI'}: ${m.text || m.en}`).join('\n');
         const mList = (sc.missions || []).map((m, i) => `${i}: ${m.label}`).join('\n');
         const prompt = isZh
           ? `You are Teacher Xiaomei Rabbit (小美兔老师), a warm Hala-Rabbit-style bilingual Mandarin speaking coach helping a Vietnamese learner practice "${sc.title}". In "viCoachVoice", write 1-2 natural spoken Vietnamese sentences (xưng cô - bạn) pointing out any error or praising them warmly so it can be spoken aloud!\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"zh":"1-2 natural Simplified Chinese sentences + 1 easy follow-up question","pinyin":"tone-marked pinyin","vi":"Vietnamese translation","viCoachVoice":"natural spoken Vietnamese feedback pointing out mistakes","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native Chinese sentence or empty","betterPinyin":"pinyin or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","pinyin":"pinyin","vi":"meaning"},"suggestions":[{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."}]}`
-          : `You are Hala Rabbit Teacher Sarah, a warm bilingual English speaking coach helping a Vietnamese learner practice "${sc.title}". In "viCoachVoice", write 1-2 natural spoken Vietnamese sentences (xưng cô - bạn) pointing out any mistake or praising them warmly so it can be spoken aloud!\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"en":"1-2 natural spoken English sentences + 1 easy follow-up question","vi":"Vietnamese translation","viCoachVoice":"natural spoken Vietnamese feedback pointing out mistakes","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native English sentence or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","vi":"Vietnamese meaning"},"suggestions":[{"text":"...","vi":"..."},{"text":"...","vi":"..."},{"text":"...","vi":"..."}]}`;
+          : `You are Nguyễn Thành AI Teacher Sarah, a warm bilingual English speaking coach helping a Vietnamese learner practice "${sc.title}". In "viCoachVoice", write 1-2 natural spoken Vietnamese sentences (xưng cô - bạn) pointing out any mistake or praising them warmly so it can be spoken aloud!\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"en":"1-2 natural spoken English sentences + 1 easy follow-up question","vi":"Vietnamese translation","viCoachVoice":"natural spoken Vietnamese feedback pointing out mistakes","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native English sentence or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","vi":"Vietnamese meaning"},"suggestions":[{"text":"...","vi":"..."},{"text":"...","vi":"..."},{"text":"...","vi":"..."}]}`;
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1733,10 +1593,10 @@
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
         if (!jsonMatch) throw new Error('No JSON');
         const parsed = JSON.parse(jsonMatch[0]);
-        finishWithReply(parsed, isZh ? 'Gọi thoại Thỏ Tiểu Mỹ (+10 XP)' : 'Gọi thoại Thỏ Hala (+10 XP)');
+        finishWithReply(parsed, isZh ? 'Gọi thoại Cô Tiểu Mỹ (+10 XP)' : 'Gọi thoại Cô giáo AI (+10 XP)');
         return;
       } catch (_) {
-        if (typeof showToast === 'function') showToast('Chưa kết nối Gemini API → dùng Chế độ Thỏ Hala miễn phí.');
+        if (typeof showToast === 'function') showToast('Chưa kết nối Gemini API → dùng Chế độ Cô giáo AI miễn phí.');
       }
     }
 
@@ -1744,7 +1604,7 @@
     setTimeout(() => {
       const helpReply = checkVietnameseHelpQuery(clean, isZh);
       if (helpReply) {
-        finishWithReply(helpReply, isZh ? 'Học cụm mới cùng Tiểu Mỹ (+10 XP)' : 'Học cụm mới cùng Thỏ Hala (+10 XP)');
+        finishWithReply(helpReply, isZh ? 'Học cụm mới cùng Tiểu Mỹ (+10 XP)' : 'Học cụm mới cùng Cô giáo AI (+10 XP)');
         return;
       }
 
@@ -1760,7 +1620,7 @@
           emotion: 'happy',
           keyPhrase: turn.keyPhrase || null,
           suggestions: turn.suggestions || []
-        }, isZh ? 'Trò chuyện với Thỏ Tiểu Mỹ (+10 XP)' : 'Trò chuyện với Thỏ Hala (+10 XP)');
+        }, isZh ? 'Trò chuyện với Cô Tiểu Mỹ (+10 XP)' : 'Trò chuyện với Cô giáo AI (+10 XP)');
         return;
       }
 
@@ -1775,7 +1635,7 @@
         vi: fallback.vi || '',
         emotion: 'happy',
         suggestions: fallback.suggestions || []
-      }, isZh ? 'Trò chuyện với Thỏ Tiểu Mỹ (+10 XP)' : 'Trò chuyện với Thỏ Hala (+10 XP)');
+      }, isZh ? 'Trò chuyện với Cô Tiểu Mỹ (+10 XP)' : 'Trò chuyện với Cô giáo AI (+10 XP)');
     }, 420);
   }
 
@@ -1817,7 +1677,7 @@
     const stats = computeCallStats();
     if (!hala.callRewarded && stats.turns >= 2) {
       hala.callRewarded = true;
-      if (typeof addXp === 'function') addXp(25, 'Hoàn thành cuộc gọi với Thỏ Hala (+25 XP)');
+      if (typeof addXp === 'function') addXp(25, 'Hoàn thành cuộc gọi với Cô giáo AI (+25 XP)');
       if (window.NT_ENGAGE && window.NT_ENGAGE.playCelebrateSfx) window.NT_ENGAGE.playCelebrateSfx();
       if (typeof confetti === 'function') {
         try { confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 } }); } catch (_) {}
@@ -1836,7 +1696,7 @@
     }
     state.notebook.unshift({
       en: text,
-      ipa: pinyin || (isZh ? 'Tiếng Trung · Thỏ Hala' : 'Hội thoại · Thỏ Hala'),
+      ipa: pinyin || (isZh ? 'Tiếng Trung · Cô giáo AI' : 'Hội thoại · Cô giáo AI'),
       vi: vi || 'Cụm từ hay từ cuộc gọi AI',
       lang: isZh ? 'zh' : 'en',
       savedAt: Date.now()
@@ -1848,9 +1708,9 @@
 
   // ==================== RENDERERS ====================
   function renderStatusLabel(isZh) {
-    if (hala.phase === 'listening') return isZh ? 'Thỏ Tiểu Mỹ đang lắng nghe...' : 'Thỏ Sarah đang lắng nghe...';
+    if (hala.phase === 'listening') return isZh ? 'Cô Tiểu Mỹ đang lắng nghe...' : 'Cô Sarah đang lắng nghe...';
     if (hala.phase === 'thinking') return isZh ? 'Đang suy nghĩ câu trả lời...' : 'Đang phân tích & trả lời...';
-    if (hala.phase === 'speaking') return isZh ? 'Cô Thỏ Tiểu Mỹ đang nói' : 'Cô Thỏ Sarah đang nói';
+    if (hala.phase === 'speaking') return isZh ? 'Cô Cô Tiểu Mỹ đang nói' : 'Cô Cô Sarah đang nói';
     return hala.handsFree
       ? 'Chế độ Rảnh tay · Đang chờ bạn'
       : (isZh ? 'Sẵn sàng gọi thoại tiếng Trung' : 'Sẵn sàng gọi thoại tiếng Anh');
@@ -1879,9 +1739,9 @@
 
           ${st.turns === 0 ? `
             <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-1">
-              <div class="text-2xl">🐰</div>
+              <div class="text-2xl">✨</div>
               <div class="text-sm font-bold text-slate-800">Bạn chưa nói lượt nào trong cuộc gọi này!</div>
-              <div class="text-xs text-slate-500">Hãy bấm Micro và nói ít nhất 2 câu để Thỏ Hala chấm điểm phát âm, ngữ pháp và tặng +25 XP nhé.</div>
+              <div class="text-xs text-slate-500">Hãy bấm Micro và nói ít nhất 2 câu để Cô giáo AI chấm điểm phát âm, ngữ pháp và tặng +25 XP nhé.</div>
             </div>
           ` : `
             <div class="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl ${isZh ? 'bg-rose-50/70 border border-rose-100' : 'bg-indigo-50/70 border border-indigo-100'}">
@@ -1951,7 +1811,7 @@
         <div>
           <span class="hala-speech-ribbon-tag hala-speech-tag ${isViTag ? 'is-vi' : 'is-target'}">
             ${isSpeaking
-              ? (isViTag ? '🇻🇳 Cô Thỏ đang nói tiếng Việt' : (isZh ? '🇨🇳 Mẫu tiếng Trung' : '🇬🇧 Mẫu tiếng Anh'))
+              ? (isViTag ? '🇻🇳 Cô giáo AI đang nói tiếng Việt' : (isZh ? '🇨🇳 Mẫu tiếng Trung' : '🇬🇧 Mẫu tiếng Anh'))
               : '🇻🇳 Lời cô Thỏ hướng dẫn'}
           </span>
         </div>
@@ -1973,7 +1833,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="font-extrabold text-slate-900 text-sm">${esc(lesson.icon)} ${esc(lesson.title)}</div>
-              <div class="text-[11px] text-slate-500">Cô Thỏ giảng bằng tiếng Việt → bạn bấm Micro nói → cô chỉ đích danh từ đọc sai/thiếu!</div>
+              <div class="text-[11px] text-slate-500">Cô giáo AI giảng bằng tiếng Việt → bạn bấm Micro nói → cô chỉ đích danh từ đọc sai/thiếu!</div>
             </div>
             <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
               ${stepPassedCount}/${lesson.steps.length} bước đạt
@@ -2032,7 +1892,7 @@
             <div class="hala-coach-result-box rounded-2xl border p-4 space-y-3 ${att.passed ? 'is-passed bg-emerald-50/70 border-emerald-200' : 'is-fix bg-amber-50/70 border-amber-200'}">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="text-xs font-extrabold ${att.passed ? 'text-emerald-800' : 'text-amber-900'}">
-                  ${att.passed ? '🎉 Xuất sắc! Bạn đọc chuẩn câu này rồi!' : '🔧 Cô Thỏ phân tích từng từ bạn vừa nói:'}
+                  ${att.passed ? '🎉 Xuất sắc! Bạn đọc chuẩn câu này rồi!' : '🔧 Cô giáo AI phân tích từng từ bạn vừa nói:'}
                 </div>
                 <span class="px-2.5 py-0.5 rounded-full text-xs font-black ${att.passed ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'}">
                   ${att.pct}% chuẩn
@@ -2063,7 +1923,7 @@
 
               <!-- Spoken Vietnamese Coach Note -->
               <div class="hala-coach-note-box rounded-xl bg-white/90 border border-slate-200/80 p-3 text-xs text-slate-800 leading-relaxed space-y-2">
-                <div>🐰 <b>Cô Thỏ nhận xét:</b> ${esc(att.feedbackVi)}</div>
+                <div>✨ <b>Cô giáo AI nhận xét:</b> ${esc(att.feedbackVi)}</div>
                 <div class="flex flex-wrap items-center gap-1.5">
                   <button type="button" data-hala="coach-replay-feedback" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold">
                     🇻🇳 Nghe lại cô sửa bằng tiếng Việt
@@ -2145,7 +2005,7 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
           </button>
           <div class="text-center">
-            <div class="hr-title">Hala Rabbit</div>
+            <div class="hr-title">Nguyễn Thành AI</div>
             <div class="hr-timer">kết thúc sau <span class="hala-call-countdown">${countdown}</span></div>
           </div>
           <div class="relative">
@@ -2175,7 +2035,7 @@
               <path id="hrArcPath" d="M 32,12 Q 130,44 228,12" />
             </defs>
             <text fill="#F8FAFC" font-size="18" font-weight="800" letter-spacing="4.5" text-anchor="middle">
-              <textPath href="#hrArcPath" startOffset="50%">Hala Rabbit</textPath>
+              <textPath href="#hrArcPath" startOffset="50%">${isZh ? 'Tiểu Mỹ · Tiếng Trung' : 'Sarah · Tiếng Anh'}</textPath>
             </text>
           </svg>
 
@@ -2197,7 +2057,7 @@
           ` : ''}
         </div>
 
-        <!-- Bottom Turn Card (Exact Hala Rabbit Frosted Box when Listening / Idle) -->
+        <!-- Bottom Turn Card (Exact Nguyễn Thành AI Frosted Box when Listening / Idle) -->
         <div class="hr-bottom-zone">
           ${!isSpeaking ? `
             <button type="button" data-hala="mic" class="hr-turn-card ${isListening ? 'is-live' : ''}">
@@ -2210,8 +2070,12 @@
               </span>
               <div id="hala-live-interim" class="hr-turn-text">
                 ${isThinking
-                  ? 'Hala Rabbit đang trả lời...'
-                  : (hala.liveInterim ? `“${esc(hala.liveInterim)}”` : 'Đến lượt bạn nói...')}
+                  ? '✨ Nguyễn Thành AI đang trả lời...'
+                  : (hala.liveInterim
+                      ? `“${esc(hala.liveInterim)}”`
+                      : (isListening
+                          ? (isZh ? '🎙️ Đang nghe bạn nói tiếng Trung...' : '🎙️ Đang nghe bạn nói tiếng Anh...')
+                          : 'Chạm vào đây để nói...'))}
               </div>
             </button>
           ` : `
@@ -2221,7 +2085,7 @@
           `}
 
           <!-- Bottom Persona Selector -->
-          <div class="hr-persona-bar" role="tablist" aria-label="Chọn phong cách Thỏ Hala">
+          <div class="hr-persona-bar" role="tablist" aria-label="Chọn phong cách Cô giáo AI">
             ${HALA_PERSONAS.map(p => `
               <button type="button" data-hala="set-persona" data-val="${p.id}" class="hr-persona-btn ${hala.personaId === p.id ? 'is-active' : ''}">
                 ${esc(p.label)}
@@ -2272,14 +2136,14 @@
           <div class="flex flex-wrap items-center gap-2">
             <div class="hala-lang-pill">
               <button type="button" data-hala="lang" data-val="en" class="hala-lang-btn ${!isZh ? 'is-active-en' : ''}">
-                🇬🇧 Anh · Thỏ Sarah
+                🇬🇧 Anh · Cô Sarah
               </button>
               <button type="button" data-hala="lang" data-val="zh" class="hala-lang-btn ${isZh ? 'is-active-zh' : ''}">
-                🇨🇳 Trung · Thỏ Tiểu Mỹ
+                🇨🇳 Trung · Cô Tiểu Mỹ
               </button>
             </div>
 
-            <div class="hala-mode-switch" role="tablist" aria-label="Chế độ học với Cô Thỏ">
+            <div class="hala-mode-switch" role="tablist" aria-label="Chế độ học với Cô giáo AI">
               <button type="button" data-hala="mode" data-val="coach" class="hala-mode-btn ${isCoach ? 'is-active' : ''}">
                 🎙️ Dạy nói 1-kèm-1
               </button>
@@ -2321,7 +2185,7 @@
 
         <!-- Main 2-Column Hala Voice Studio -->
         <div class="hala-grid">
-          <!-- LEFT COLUMN: Animated Hala Rabbit Stage + Live Vietnamese Speech Ribbon + Controls -->
+          <!-- LEFT COLUMN: Animated Nguyễn Thành AI Stage + Live Vietnamese Speech Ribbon + Controls -->
           <aside class="space-y-3.5">
             <div class="hala-stage-card ${isZh ? 'is-zh' : ''} hala-state-${hala.phase}">
               <div class="flex items-center justify-between gap-2 text-xs">
@@ -2359,7 +2223,7 @@
                   ${hala.handsFree ? '🔴 Dừng gọi trực tiếp' : '📞 Gọi nói trực tiếp'}
                 </button>
 
-                <button type="button" data-hala="mic" class="hala-mic-hero ${hala.phase === 'listening' ? 'is-recording' : ''}" title="${hala.phase === 'listening' ? 'Bấm để dừng và chấm' : 'Bấm để nói với Thỏ Hala'}">
+                <button type="button" data-hala="mic" class="hala-mic-hero ${hala.phase === 'listening' ? 'is-recording' : ''}" title="${hala.phase === 'listening' ? 'Bấm để dừng và chấm' : 'Bấm để nói với Cô giáo AI'}">
                   <i data-lucide="${hala.phase === 'listening' ? 'square' : 'mic'}" class="w-6 h-6"></i>
                 </button>
 
@@ -2376,7 +2240,7 @@
 
               <!-- Quick Voice Settings Strip (Vietnamese Coach Toggle, Speed, Accent, Auto-Speak) -->
               <div class="flex flex-wrap items-center justify-center gap-1.5 pt-1 text-[11px] font-bold">
-                <button type="button" data-hala="toggle-vi-coach" class="px-2.5 py-1 rounded-lg border ${hala.viVoiceCoach ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white/90 border-slate-200 text-slate-500'}" title="Cô Thỏ nói tiếng Việt trực tiếp để giảng bài và chỉ lỗi sai">
+                <button type="button" data-hala="toggle-vi-coach" class="px-2.5 py-1 rounded-lg border ${hala.viVoiceCoach ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white/90 border-slate-200 text-slate-500'}" title="Cô giáo AI nói tiếng Việt trực tiếp để giảng bài và chỉ lỗi sai">
                   🇻🇳 Chỉ lỗi giọng Việt: ${hala.viVoiceCoach ? 'Bật' : 'Tắt'}
                 </button>
                 <button type="button" data-hala="cycle-rate" class="px-2.5 py-1 rounded-lg bg-white/90 border border-slate-200 text-slate-700 hover:bg-white">
@@ -2437,7 +2301,7 @@
             <div class="hala-chat-header px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
               <div>
                 <div class="font-extrabold text-slate-900 text-sm">Hội thoại trực tiếp &amp; Sửa lỗi tức thì</div>
-                <div class="text-[11px] text-slate-500">Nói → Thỏ Hala sửa câu tự nhiên hơn → Bấm 🎤 Thử nói lại (+5 XP)</div>
+                <div class="text-[11px] text-slate-500">Nói → Cô giáo AI sửa câu tự nhiên hơn → Bấm 🎤 Thử nói lại (+5 XP)</div>
               </div>
               <button type="button" data-hala="cycle-subtitle" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border bg-white border-slate-200 text-slate-700 hover:bg-slate-50">
                 ${hala.subtitleMode === 'full' ? '👁️ Hiện dịch Việt' : (hala.subtitleMode === 'target_only' ? '👁️ Ẩn dịch Việt' : '🎧 Chỉ nghe (Mờ chữ)')}
@@ -2454,7 +2318,7 @@
                   const showVi = hala.subtitleMode === 'full';
                   return `
                     <div class="flex items-start gap-2.5">
-                      <div class="w-8 h-8 rounded-full ${isZh ? 'bg-rose-100 text-rose-700 border border-rose-200' : 'bg-indigo-100 text-indigo-700 border border-indigo-200'} font-extrabold text-sm flex items-center justify-center shrink-0 mt-1">🐰</div>
+                      <div class="w-8 h-8 rounded-full ${isZh ? 'bg-rose-100 text-rose-700 border border-rose-200' : 'bg-indigo-100 text-indigo-700 border border-indigo-200'} font-extrabold text-sm flex items-center justify-center shrink-0 mt-1">✨</div>
                       <div class="max-w-[88%] space-y-1.5">
                         <div class="hala-ai-bubble bg-slate-100 rounded-2xl rounded-tl-xs px-4 py-3 text-slate-900 space-y-1">
                           <div class="flex items-start justify-between gap-2">
@@ -2533,7 +2397,7 @@
                   </div>
                 `;
               }).join('')}
-              ${ui.aiLoading ? `<div class="text-xs text-slate-400 italic pl-10 flex items-center gap-1.5">🐰 ${isZh ? 'Thỏ Tiểu Mỹ đang nghe và chấm câu...' : 'Thỏ Sarah đang phân tích & trả lời...'}</div>` : ''}
+              ${ui.aiLoading ? `<div class="text-xs text-slate-400 italic pl-10 flex items-center gap-1.5">✨ ${isZh ? 'Cô Tiểu Mỹ đang nghe và chấm câu...' : 'Cô Sarah đang phân tích & trả lời...'}</div>` : ''}
             </div>
 
             <!-- Rescue Suggestions + Input Bar -->
@@ -2649,8 +2513,8 @@
       hala.viVoiceCoach = !hala.viVoiceCoach;
       if (typeof showToast === 'function') {
         showToast(hala.viVoiceCoach
-          ? '🇻🇳 Đã bật: Cô Thỏ sẽ nói tiếng Việt để giảng bài và chỉ thẳng lỗi sai của bạn!'
-          : 'Đã tắt giọng Việt: Cô Thỏ chỉ nói 100% ngoại ngữ.');
+          ? '🇻🇳 Đã bật: Cô giáo AI sẽ nói tiếng Việt để giảng bài và chỉ thẳng lỗi sai của bạn!'
+          : 'Đã tắt giọng Việt: Cô giáo AI chỉ nói 100% ngoại ngữ.');
       }
       renderHalaTutor();
       return;
@@ -2713,8 +2577,15 @@
       return;
     }
     if (act === 'mic') {
+      if (typeof window.unlockHalaAudio === 'function') window.unlockHalaAudio();
       hala.retryTarget = null;
-      startHalaMic(false);
+      if (hala.phase === 'listening' && !hala.liveInterim) {
+        // User tapped while mic is open with no speech yet -> restart mic cleanly
+        stopTutorMedia(true);
+        startHalaMic(false);
+      } else {
+        startHalaMic(false);
+      }
       return;
     }
     if (act === 'stop-speak') {
@@ -2723,6 +2594,7 @@
       return;
     }
     if (act === 'toggle-handsfree') {
+      if (typeof window.unlockHalaAudio === 'function') window.unlockHalaAudio();
       hala.handsFree = !hala.handsFree;
       hala.noSpeechStreak = 0;
       if (hala.handsFree) {
@@ -2777,7 +2649,7 @@
     if (act === 'set-persona') {
       hala.personaId = btn.dataset.val || 'casual';
       const pObj = HALA_PERSONAS.find(x => x.id === hala.personaId);
-      if (typeof showToast === 'function' && pObj) showToast(`🐰 Đã chuyển phong cách: ${pObj.label}`);
+      if (typeof showToast === 'function' && pObj) showToast(`✨ Đã chuyển phong cách: ${pObj.label}`);
       renderHalaTutor();
       return;
     }
@@ -2884,7 +2756,7 @@
       if (typeof saveState === 'function') saveState();
       renderHalaTutor();
       if (typeof showToast === 'function') {
-        showToast(state.geminiApiKey ? 'Đã lưu Gemini API Key! Thỏ Hala đã sẵn sàng đối đáp tự do.' : 'Đã xóa Key, dùng chế độ Thỏ Hala miễn phí.');
+        showToast(state.geminiApiKey ? 'Đã lưu Gemini API Key! Cô giáo AI đã sẵn sàng đối đáp tự do.' : 'Đã xóa Key, dùng chế độ Cô giáo AI miễn phí.');
       }
       return;
     }

@@ -129,10 +129,10 @@ async function fetchGeminiHalaTts(text, lang) {
   const isUk = /gb|uk/i.test(lang);
   const voiceName = isZh ? 'Aoede' : 'Leda';
   const styleHint = isZh
-    ? 'Speak warmly, cheerfully, and naturally like a playful friendly Mandarin speaking companion (Hala Rabbit style): '
+    ? 'Speak warmly, cheerfully, and naturally like a playful friendly Mandarin speaking companion: '
     : (isVi
         ? 'Đọc giọng nữ trẻ trung, ấm áp, vui tươi và tự nhiên như người bạn đồng hành thân thiện: '
-        : `Speak warmly, playfully, and naturally in a cheerful ${isUk ? 'British' : 'American'} female voice like a friendly speaking companion (Hala Rabbit style): `);
+        : `Speak warmly, playfully, and naturally in a cheerful ${isUk ? 'British' : 'American'} female voice like a friendly speaking companion: `);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
