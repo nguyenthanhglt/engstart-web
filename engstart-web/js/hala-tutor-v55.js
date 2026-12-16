@@ -531,8 +531,8 @@
 
   // ==================== HALA STATE ====================
   const hala = {
-    mode: 'coach',          // 'coach' (Dạy nói 1-kèm-1 giọng Việt) | 'roleplay' (Đối thoại nhập vai)
-    viVoiceCoach: true,     // Cô Thỏ nói tiếng Việt trực tiếp để giảng & chỉ lỗi sai
+    mode: 'roleplay',       // 'roleplay' (Đối thoại trực tiếp) | 'coach' (Dạy nói 1-kèm-1 giọng Việt)
+    viVoiceCoach: false,    // Tắt mặc định để đối thoại mượt; người dùng có thể bật lại bất cứ lúc nào
     phase: 'idle',          // 'idle' | 'listening' | 'thinking' | 'speaking'
     emotion: 'happy',       // 'happy' | 'excited' | 'thinking' | 'encouraging' | 'surprised'
     handsFree: false,       // Auto-listen right after Rabbit finishes speaking
@@ -557,8 +557,87 @@
     noSpeechStreak: 0,
     autoListenTimer: null,
     timerInterval: null,
+    personaId: 'casual',    // 'casual' (THỎ ĐỜI THƯỜNG) | 'drama' (NỮ HOÀNG KỊCH TÍNH) | 'gentle' (GIA SƯ DỊU DÀNG)
+    overlayShowSub: false,  // Clean minimal Hala Rabbit look by default; tap ⋮ to show subtitles
+    overlayMenuOpen: false,
     keyPhrases: []          // Collected golden phrases during call
   };
+
+  const HALA_PERSONAS = [
+    { id: 'casual', label: 'THỎ ĐỜI THƯỜNG', promptEn: 'Hala Rabbit (chill, cool, everyday best friend wearing sunglasses & headphones, super casual and fun)', promptZh: 'Hala Rabbit 小美兔 (轻松酷酷的日常好朋友，幽默自然)' },
+    { id: 'drama', label: 'NỮ HOÀNG KỊCH TÍNH', promptEn: 'Drama Queen Hala Rabbit (hilarious, super expressive, playful, dramatic gasps like "OMG no way!!", fun gossip buddy)', promptZh: '戏剧女王兔子 (超级夸张搞笑、爱惊叹“天呐不会吧！”，超有趣的好闺蜜)' },
+    { id: 'gentle', label: 'GIA SƯ DỊU DÀNG', promptEn: 'Gentle Hala Rabbit Tutor (warm, patient, encouraging speaking buddy who speaks clearly and simply)', promptZh: '温柔兔子导师 (耐心温暖、语速清晰、鼓励式陪伴对话)' }
+  ];
+
+  function getActivePersona(isZh) {
+    const p = HALA_PERSONAS.find(x => x.id === hala.personaId) || HALA_PERSONAS[0];
+    return isZh ? p.promptZh : p.promptEn;
+  }
+
+  function formatCountdown(msElapsed) {
+    const rem = Math.max(0, 600 - Math.floor(msElapsed / 1000));
+    const m = Math.floor(rem / 60);
+    const s = rem % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function renderHalaCoolRabbitSvg(phase) {
+    const isSpeaking = phase === 'speaking';
+    return `
+      <svg class="hr-rabbit-svg" viewBox="0 0 220 230" role="img" aria-label="Hala Rabbit">
+        <!-- Headphone Band -->
+        <path d="M44 128 C44 68, 176 68, 176 128" fill="none" stroke="#1E293B" stroke-width="11" stroke-linecap="round"/>
+        <path d="M48 126 C48 73, 172 73, 172 126" fill="none" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
+
+        <!-- Left Ear -->
+        <g class="hr-ear-l">
+          <path d="M84 82 C70 28, 74 10, 90 12 C104 14, 108 42, 102 82 Z" fill="#F5E9D6" stroke="#1E293B" stroke-width="4.5" stroke-linejoin="round"/>
+          <path d="M87 74 C79 38, 82 22, 90 23 C97 24, 99 44, 96 74 Z" fill="#F4A9A8"/>
+        </g>
+        <!-- Right Ear -->
+        <g class="hr-ear-r">
+          <path d="M136 82 C150 28, 146 10, 130 12 C116 14, 112 42, 118 82 Z" fill="#F5E9D6" stroke="#1E293B" stroke-width="4.5" stroke-linejoin="round"/>
+          <path d="M133 74 C141 38, 138 22, 130 23 C123 24, 121 44, 124 74 Z" fill="#F4A9A8"/>
+        </g>
+
+        <!-- Headphone Ear Cups -->
+        <rect x="26" y="108" width="22" height="52" rx="11" fill="#334155" stroke="#1E293B" stroke-width="4"/>
+        <rect x="30" y="116" width="8" height="36" rx="4" fill="#64748B" opacity="0.65"/>
+        <rect x="172" y="108" width="22" height="52" rx="11" fill="#334155" stroke="#1E293B" stroke-width="4"/>
+        <rect x="182" y="116" width="8" height="36" rx="4" fill="#64748B" opacity="0.65"/>
+
+        <!-- Rabbit Face -->
+        <ellipse cx="110" cy="136" rx="64" ry="56" fill="#F5E9D6" stroke="#1E293B" stroke-width="4.5"/>
+
+        <!-- Cool Sunglasses -->
+        <g class="hr-glasses">
+          <path d="M52 114 L168 114" stroke="#0F172A" stroke-width="5" stroke-linecap="round"/>
+          <path d="M56 112 L104 112 C106 135, 96 147, 79 147 C62 147, 54 134, 56 112 Z" fill="#111827" stroke="#0F172A" stroke-width="3.5"/>
+          <path d="M116 112 L164 112 C166 134, 158 147, 141 147 C124 147, 114 135, 116 112 Z" fill="#111827" stroke="#0F172A" stroke-width="3.5"/>
+          <!-- Lens sheen -->
+          <path d="M64 118 L76 118 L66 139 L59 139 Z" fill="#FFFFFF" opacity="0.16"/>
+          <path d="M124 118 L136 118 L126 139 L119 139 Z" fill="#FFFFFF" opacity="0.16"/>
+        </g>
+
+        <!-- Nose -->
+        <path d="M103 151 Q110 147 117 151 Q110 159 103 151 Z" fill="#1E293B"/>
+
+        <!-- Mouth: Open happy talking vs Chill smile -->
+        ${isSpeaking ? `
+          <g class="hr-mouth-talk">
+            <path d="M110 156 L110 164" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M90 162 Q110 172 130 162 Q125 182 110 182 Q95 182 90 162 Z" fill="#1E293B"/>
+            <ellipse cx="110" cy="176" rx="9" ry="5" fill="#F87171"/>
+          </g>
+        ` : `
+          <g class="hr-mouth-idle">
+            <path d="M110 156 L110 166" stroke="#1E293B" stroke-width="3.8" stroke-linecap="round"/>
+            <path d="M93 164 Q101 175 110 166 Q119 175 127 164" fill="none" stroke="#1E293B" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        `}
+      </svg>
+    `;
+  }
 
   function getCoachLessons(lang) {
     const bank = (typeof window !== 'undefined' && window.HALA_COACH_LESSONS) || { en: [], zh: [] };
@@ -940,7 +1019,7 @@
   }
 
   function speakHalaSequence(segments, triggerAutoListen) {
-    const cleanSegs = (Array.isArray(segments) ? segments : []).filter(s => s && String(s.text || '').trim());
+    const cleanSegs = (Array.isArray(segments) ? segments : []).filter(s => s && String(s.text || '').trim()).map(s => ({ ...s, halaVoice: true }));
     if (!cleanSegs.length) {
       hala.phase = 'idle';
       renderHalaTutor();
@@ -1253,10 +1332,16 @@
       let latestText = '';
       let bestConf = null;
       let delivered = false;
+      let silenceTimer = null;
+
+      const clearSilenceTimer = () => {
+        if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+      };
 
       const finish = (spoken, conf) => {
         if (delivered) return;
         delivered = true;
+        clearSilenceTimer();
         ui.isListening = false;
         ui.speechListening = false;
         ui.activeRecognition = null;
@@ -1265,11 +1350,20 @@
         const clean = String(spoken || '').trim();
         if (!clean) {
           hala.phase = 'idle';
-          if (hala.handsFree && !isRetryMode) {
+          if (hala.handsFree && !isRetryMode && typeof state !== 'undefined' && state.mainNav === 'tutor' && !hala.showReport) {
             hala.noSpeechStreak += 1;
-            if (hala.noSpeechStreak >= 2) {
+            if (hala.noSpeechStreak < 6) {
+              renderHalaTutor();
+              clearAutoListen();
+              hala.autoListenTimer = setTimeout(() => {
+                if (hala.handsFree && hala.phase === 'idle' && state.mainNav === 'tutor' && !hala.showReport) {
+                  startHalaMic(false);
+                }
+              }, 350);
+              return;
+            } else {
               hala.handsFree = false;
-              if (typeof showToast === 'function') showToast('Đã tạm tắt Rảnh tay vì không nghe thấy giọng nói. Bấm Micro để nói tiếp nhé!');
+              if (typeof showToast === 'function') showToast('Đã tạm dừng cuộc gọi vì không nghe thấy giọng nói. Bấm "Gọi nói trực tiếp" để nói tiếp nhé!');
             }
           }
           if (isRetryMode) hala.retryTarget = null;
@@ -1302,7 +1396,17 @@
         hala.liveInterim = latestText;
         const liveEl = document.getElementById('hala-live-interim');
         if (liveEl) liveEl.textContent = latestText ? `“${latestText}”` : (isZh ? 'Đang nghe tiếng Trung...' : 'Đang nghe tiếng Anh...');
-        if (hasFinal) finish(latestText, bestConf);
+        if (hasFinal && latestText) {
+          finish(latestText, bestConf);
+        } else if (latestText) {
+          clearSilenceTimer();
+          silenceTimer = setTimeout(() => {
+            if (!delivered && latestText) {
+              try { rec.stop(); } catch (e) {}
+              finish(latestText, bestConf);
+            }
+          }, 1400);
+        }
       };
 
       rec.onerror = (ev) => {
@@ -1564,7 +1668,7 @@
         window.NT_ENGAGE.recordEvent('quiz_correct', { lang: isZh ? 'zh' : 'en' });
       }
       renderHalaTutor();
-      if (ui.aiAutoSpeak) {
+      if (ui.aiAutoSpeak || hala.handsFree) {
         if (hala.viVoiceCoach && voiceSegs.length > 1) {
           speakHalaSequence(voiceSegs, true);
         } else {
@@ -1591,7 +1695,7 @@
             mode: 'hala',
             lang: isZh ? 'zh' : 'en',
             topicTitle: sc.title,
-            persona: isZh ? 'Teacher Xiaomei Rabbit (小美兔老师)' : 'Hala Rabbit Teacher Sarah',
+            persona: getActivePersona(isZh),
             missions: (sc.missions || []).map(m => m.label),
             history: ui.aiMessages.slice(-8).map(m => ({ role: m.role, text: m.text || m.en || '' }))
           })
@@ -2012,135 +2116,117 @@
 
   function renderFocusOverlay(isZh, sc, lastAi, lastUser) {
     if (!hala.focusOverlay) return '';
-    const isCoach = hala.mode === 'coach';
-    const lesson = isCoach ? getCurrentCoachLesson() : null;
-    const step = isCoach ? getCurrentCoachStep() : null;
-    const mainTxt = isCoach ? (step ? step.target : '') : (lastAi ? (lastAi.text || lastAi.en || '') : '');
-    const subPinyin = isCoach ? (step && step.pinyin ? step.pinyin : '') : (lastAi && lastAi.pinyin ? lastAi.pinyin : '');
-    const subIpa = isCoach ? (step && step.ipa ? step.ipa : '') : '';
-    const subVi = isCoach ? (step ? step.vi : '') : (lastAi && lastAi.vi ? lastAi.vi : '');
-    const isBlind = !isCoach && hala.subtitleMode === 'blind';
-    const isRevealed = Boolean(lastAi && hala.revealedIds[lastAi.id]);
-    const showVi = isCoach || hala.subtitleMode === 'full';
-    const dur = formatDuration(Date.now() - hala.callStartedAt);
+    const isSpeaking = hala.phase === 'speaking';
+    const isThinking = hala.phase === 'thinking';
+    const isListening = hala.phase === 'listening';
+    const mainTxt = lastAi ? (lastAi.text || lastAi.en || '') : '';
+    const subPinyin = lastAi && lastAi.pinyin ? lastAi.pinyin : '';
+    const subVi = lastAi && lastAi.vi ? lastAi.vi : '';
+    const countdown = formatCountdown(Date.now() - hala.callStartedAt);
 
     return `
-      <div class="hala-call-overlay ${isZh ? 'is-zh' : ''} hala-state-${hala.phase}">
-        <!-- Top Call Header -->
-        <div class="w-full max-w-2xl flex items-center justify-between gap-2 shrink-0">
-          <button type="button" data-hala="toggle-focus" class="hala-overlay-btn px-3 py-1.5 rounded-full text-xs font-extrabold shadow-xs">
-            ← Thoát toàn màn hình
+      <div class="hr-midnight-overlay ${isSpeaking ? 'is-speaking' : isThinking ? 'is-thinking' : 'is-listening'}">
+        <!-- Floating Bokeh Particles -->
+        <div class="hr-bokeh" aria-hidden="true">
+          <span style="left:12%;top:18%;width:8px;height:8px;animation-delay:0s;"></span>
+          <span style="left:78%;top:14%;width:10px;height:10px;animation-delay:1.1s;"></span>
+          <span style="left:24%;top:36%;width:6px;height:6px;animation-delay:2.2s;"></span>
+          <span style="left:85%;top:42%;width:9px;height:9px;animation-delay:0.6s;"></span>
+          <span style="left:16%;top:64%;width:11px;height:11px;animation-delay:1.7s;"></span>
+          <span style="left:74%;top:68%;width:7px;height:7px;animation-delay:2.8s;"></span>
+          <span style="left:48%;top:22%;width:6px;height:6px;animation-delay:0.9s;"></span>
+          <span style="left:62%;top:82%;width:10px;height:10px;animation-delay:1.5s;"></span>
+          <span style="left:32%;top:84%;width:7px;height:7px;animation-delay:2.4s;"></span>
+        </div>
+
+        <!-- Top Bar -->
+        <div class="hr-top-bar">
+          <button type="button" data-hala="exit-live-call" class="hr-circle-btn" aria-label="Quay lại">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
           </button>
-          <div class="text-center min-w-0">
-            <div class="text-xs font-extrabold text-slate-800 truncate">${isCoach && lesson ? `${esc(lesson.icon)} ${esc(lesson.title)}` : `${esc(sc.icon)} ${esc(sc.title)}`}</div>
-            <div class="text-[11px] font-semibold text-slate-500">⏱ <span class="hala-call-clock">${dur}</span> · ${isCoach && lesson ? `Bước ${hala.coachStepIdx + 1}/${lesson.steps.length}` : `Nhiệm vụ ${hala.completedMissions.length}/${(sc.missions || []).length}`}</div>
+          <div class="text-center">
+            <div class="hr-title">Hala Rabbit</div>
+            <div class="hr-timer">kết thúc sau <span class="hala-call-countdown">${countdown}</span></div>
           </div>
-          ${isCoach ? `
-            <button type="button" data-hala="coach-play-intro" class="px-3 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-xs shrink-0">
-              🇻🇳 Cô giảng
+          <div class="relative">
+            <button type="button" data-hala="toggle-overlay-menu" class="hr-circle-btn" aria-label="Tùy chọn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+            </button>
+            ${hala.overlayMenuOpen ? `
+              <div class="hr-menu-pop">
+                <button type="button" data-hala="toggle-overlay-sub">${hala.overlayShowSub ? '🙈 Ẩn phụ đề' : '👁️ Hiện phụ đề'}</button>
+                <button type="button" data-hala="toggle-accent">${isZh ? (state?.settings?.zhAccent === 'tw' ? '🇹🇼 Giọng Đài Loan' : '🇨🇳 Giọng Phổ thông') : (state?.settings?.accent === 'uk' ? '🇬🇧 Giọng Anh–Anh' : '🇺🇸 Giọng Anh–Mỹ')}</button>
+                <button type="button" data-hala="cycle-rate">⚡ Tốc độ: ${hala.rate}x</button>
+                <button type="button" data-hala="open-report" style="color:#FDA4AF;">📊 Kết thúc &amp; Xem điểm</button>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        <!-- Center Mascot + Curved Name + 4 Neon Bars -->
+        <div class="hr-center-stage">
+          <div class="hr-aura-wrap" data-hala="mic" title="Chạm vào Thỏ để nói hoặc ngắt lời">
+            <div class="hr-aura-glow"></div>
+            ${renderHalaCoolRabbitSvg(hala.phase)}
+          </div>
+
+          <svg class="hr-arc-label" viewBox="0 0 260 44" aria-hidden="true">
+            <defs>
+              <path id="hrArcPath" d="M 32,12 Q 130,44 228,12" />
+            </defs>
+            <text fill="#F8FAFC" font-size="18" font-weight="800" letter-spacing="4.5" text-anchor="middle">
+              <textPath href="#hrArcPath" startOffset="50%">Hala Rabbit</textPath>
+            </text>
+          </svg>
+
+          <!-- 4 Signature Glowing Bars -->
+          <div class="hr-bars" aria-hidden="true">
+            <span class="hr-bar b1"></span>
+            <span class="hr-bar b2"></span>
+            <span class="hr-bar b3"></span>
+            <span class="hr-bar b4"></span>
+          </div>
+
+          <!-- Optional Subtle Subtitle Pill (only when user enables via ⋮) -->
+          ${hala.overlayShowSub && mainTxt ? `
+            <div class="hr-sub-pill">
+              <div class="text-sm font-bold text-white leading-snug">${esc(mainTxt)}</div>
+              ${subPinyin ? `<div class="text-xs text-sky-300 mt-0.5">${esc(subPinyin)}</div>` : ''}
+              ${subVi ? `<div class="text-xs text-slate-300/90 mt-1">${esc(subVi)}</div>` : ''}
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Bottom Turn Card (Exact Hala Rabbit Frosted Box when Listening / Idle) -->
+        <div class="hr-bottom-zone">
+          ${!isSpeaking ? `
+            <button type="button" data-hala="mic" class="hr-turn-card ${isListening ? 'is-live' : ''}">
+              <span class="hr-mic-circle">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" x2="12" y1="19" y2="22"/>
+                </svg>
+              </span>
+              <div id="hala-live-interim" class="hr-turn-text">
+                ${isThinking
+                  ? 'Hala Rabbit đang trả lời...'
+                  : (hala.liveInterim ? `“${esc(hala.liveInterim)}”` : 'Đến lượt bạn nói...')}
+              </div>
             </button>
           ` : `
-            <button type="button" data-hala="open-report" class="px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-xs shrink-0">
-              📞 Kết thúc
+            <button type="button" data-hala="mic" class="hr-barge-hint">
+              Chạm để ngắt lời &amp; nói ngay
             </button>
           `}
-        </div>
 
-        <!-- Center Animated Rabbit + Subtitles (Scrollable if tall, never pushes Mic off-screen) -->
-        <div class="hala-call-body">
-          <div class="hala-avatar-orbit shrink-0">
-            <div class="hala-ring hala-ring-1"></div>
-            <div class="hala-ring hala-ring-2"></div>
-            ${renderHalaRabbitSvg(isZh, hala.phase, hala.emotion)}
-          </div>
-          <div class="hala-status-pill shrink-0">
-            <span class="hala-status-dot"></span>
-            <span>${esc(renderStatusLabel(isZh))}</span>
-          </div>
-          <div class="hala-eq shrink-0" aria-hidden="true">
-            <span class="hala-eq-bar"></span><span class="hala-eq-bar"></span><span class="hala-eq-bar"></span>
-            <span class="hala-eq-bar"></span><span class="hala-eq-bar"></span><span class="hala-eq-bar"></span><span class="hala-eq-bar"></span>
-          </div>
-
-          ${hala.phase === 'speaking' && hala.liveSpeechText ? `
-            <div class="w-full max-w-xl shrink-0">
-              ${renderSpeechRibbon(isZh, '')}
-            </div>
-          ` : ''}
-
-          <!-- Latest AI / Coach Target Card -->
-          <div class="hala-call-subtitle-box space-y-1.5 shrink-0">
-            <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-400">
-              <span>${isCoach ? '🎯 Câu mục tiêu luyện nói' : (isZh ? '🐰 Thỏ Tiểu Mỹ vừa nói' : '🐰 Thỏ Sarah vừa nói')}</span>
-              <div class="flex items-center gap-1">
-                <button type="button" data-hala="speak-msg" data-val="${esc(mainTxt)}" class="hala-overlay-btn px-2 py-0.5 rounded-md">🔊 Nghe mẫu</button>
-                <button type="button" data-hala="speak-slow" data-val="${esc(mainTxt)}" class="hala-overlay-btn px-2 py-0.5 rounded-md">🐢 Chậm</button>
-              </div>
-            </div>
-            <div data-hala="reveal-msg" data-id="${lastAi ? esc(lastAi.id) : ''}" class="text-sm sm:text-base font-extrabold text-slate-900 leading-snug ${isBlind && !isRevealed ? 'hala-blur-text' : ''}">
-              ${esc(mainTxt)}
-            </div>
-            ${subIpa ? `<div class="text-xs font-semibold text-indigo-500">${esc(subIpa)}</div>` : ''}
-            ${subPinyin ? `<div class="text-xs font-bold text-rose-500 ${isBlind && !isRevealed ? 'hala-blur-text' : ''}">${esc(subPinyin)}</div>` : ''}
-            ${showVi && subVi ? `<div class="text-xs text-slate-500 pt-1 border-t border-slate-200/40">${esc(subVi)}</div>` : ''}
-            ${isBlind && !isRevealed ? `<div class="text-[10px] text-slate-400 italic">Đang bật chế độ Chỉ nghe — bấm vào dòng mờ để hé xem chữ</div>` : ''}
-          </div>
-
-          <!-- Quick Feedback Pill -->
-          ${isCoach && hala.coachAttempt ? `
-            <div class="w-full max-w-xl hala-coach-card shrink-0 ${hala.coachAttempt.passed ? 'is-great' : ''}">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-extrabold">Bạn vừa nói: “${esc(hala.coachAttempt.spoken)}”</span>
-                <span class="hala-score-pill">${hala.coachAttempt.pct}% chuẩn</span>
-              </div>
-              <div>🐰 ${esc(hala.coachAttempt.feedbackVi)}</div>
-            </div>
-          ` : (!isCoach && lastUser && (lastUser.correction || lastUser.betterWay || lastUser.tip) ? `
-            <div class="w-full max-w-xl hala-coach-card shrink-0 ${!lastUser.correction ? 'is-great' : ''}">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-extrabold">Bạn vừa nói: “${esc(lastUser.text || lastUser.en)}”</span>
-                ${lastUser.scores ? `<span class="hala-score-pill">Ngữ pháp ${lastUser.scores.grammar}% · Tự nhiên ${lastUser.scores.natural}%</span>` : ''}
-              </div>
-              ${lastUser.correction ? `<div>🔧 <b>Sửa nhanh:</b> ${esc(lastUser.correction)}</div>` : ''}
-              ${lastUser.betterWay ? `<div>✨ <b>Tự nhiên hơn:</b> ${esc(lastUser.betterWay)}</div>` : ''}
-              ${lastUser.tip ? `<div class="opacity-90">💡 ${esc(lastUser.tip)}</div>` : ''}
-            </div>
-          ` : '')}
-
-          ${hala.phase === 'listening' ? `
-            <div id="hala-live-interim" class="hala-live-transcript w-full max-w-lg shrink-0">
-              ${hala.liveInterim ? `“${esc(hala.liveInterim)}”` : (isZh ? '🎙️ Hãy nói tiếng Trung đi nào...' : '🎙️ Hãy nói tiếng Anh đi nào...')}
-            </div>
-          ` : ''}
-        </div>
-
-        <!-- Bottom Controls (Always visible & anchored at bottom) -->
-        <div class="w-full max-w-2xl space-y-2.5 shrink-0 pt-1">
-          ${!isCoach && lastAi && lastAi.suggestions && lastAi.suggestions.length ? `
-            <div class="flex flex-wrap justify-center gap-1.5">
-              ${lastAi.suggestions.map(sg => {
-                const val = isZh ? (sg.zh || '') : (sg.text || '');
-                return `
-                  <button type="button" data-hala="send-suggest" data-val="${esc(val)}" class="hala-overlay-sug px-3 py-1.5 rounded-full text-xs font-bold shadow-xs transition-colors">
-                    💬 ${esc(val)}
-                  </button>
-                `;
-              }).join('')}
-            </div>
-          ` : ''}
-
-          <div class="flex items-center justify-center gap-3 sm:gap-4">
-            <button type="button" data-hala="toggle-handsfree" class="px-3.5 py-2 rounded-full text-xs font-extrabold border shadow-xs ${hala.handsFree ? 'bg-emerald-600 text-white border-emerald-600' : 'hala-overlay-btn'}">
-              ${hala.handsFree ? '📞 Rảnh tay: BẬT' : '📞 Rảnh tay: Tắt'}
-            </button>
-
-            <button type="button" data-hala="mic" class="hala-mic-hero ${hala.phase === 'listening' ? 'is-recording' : ''}" title="${hala.phase === 'listening' ? 'Dừng nói' : 'Bấm để nói'}">
-              <i data-lucide="${hala.phase === 'listening' ? 'square' : 'mic'}" class="w-7 h-7"></i>
-            </button>
-
-            <button type="button" data-hala="toggle-vi-coach" class="px-3.5 py-2 rounded-full text-xs font-extrabold border shadow-xs ${hala.viVoiceCoach ? 'bg-emerald-600 text-white border-emerald-600' : 'hala-overlay-btn'}">
-              ${hala.viVoiceCoach ? '🇻🇳 Giọng Việt: BẬT' : '🇻🇳 Giọng Việt: Tắt'}
-            </button>
+          <!-- Bottom Persona Selector -->
+          <div class="hr-persona-bar" role="tablist" aria-label="Chọn phong cách Thỏ Hala">
+            ${HALA_PERSONAS.map(p => `
+              <button type="button" data-hala="set-persona" data-val="${p.id}" class="hr-persona-btn ${hala.personaId === p.id ? 'is-active' : ''}">
+                ${esc(p.label)}
+              </button>
+            `).join('<span class="hr-persona-dot">•</span>')}
           </div>
         </div>
       </div>
@@ -2269,8 +2355,8 @@
 
               <!-- Primary Voice Call Controls -->
               <div class="flex items-center justify-center gap-3 pt-1">
-                <button type="button" data-hala="toggle-handsfree" class="px-3 py-2 rounded-xl text-xs font-extrabold border transition-all ${hala.handsFree ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' : 'bg-white/90 text-slate-700 border-slate-200 hover:bg-white'}" title="Cô nói xong tự động bật Micro nghe bạn trả lời">
-                  📞 Rảnh tay: ${hala.handsFree ? 'Bật' : 'Tắt'}
+                <button type="button" data-hala="toggle-handsfree" class="px-3.5 py-2.5 rounded-xl text-xs font-extrabold border transition-all ${hala.handsFree ? 'bg-rose-600 text-white border-rose-600 shadow-sm animate-pulse' : 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 shadow-sm'}" title="Bấm 1 lần để nói chuyện qua lại liên tục không cần bấm Micro từng câu">
+                  ${hala.handsFree ? '🔴 Dừng gọi trực tiếp' : '📞 Gọi nói trực tiếp'}
                 </button>
 
                 <button type="button" data-hala="mic" class="hala-mic-hero ${hala.phase === 'listening' ? 'is-recording' : ''}" title="${hala.phase === 'listening' ? 'Bấm để dừng và chấm' : 'Bấm để nói với Thỏ Hala'}">
@@ -2520,6 +2606,11 @@
         const str = formatDuration(Date.now() - hala.callStartedAt);
         clocks.forEach(c => { c.textContent = str; });
       }
+      const cds = document.querySelectorAll('.hala-call-countdown');
+      if (cds.length) {
+        const cdStr = formatCountdown(Date.now() - hala.callStartedAt);
+        cds.forEach(c => { c.textContent = cdStr; });
+      }
     }, 1000);
   }
 
@@ -2634,16 +2725,59 @@
     if (act === 'toggle-handsfree') {
       hala.handsFree = !hala.handsFree;
       hala.noSpeechStreak = 0;
-      if (typeof showToast === 'function') {
-        showToast(hala.handsFree
-          ? '📞 Đã bật Rảnh tay! Cô Thỏ nói xong sẽ tự mở Micro cho bạn trả lời.'
-          : 'Đã tắt chế độ Rảnh tay.');
+      if (hala.handsFree) {
+        ui.aiAutoSpeak = true;
+        hala.focusOverlay = true;
+        hala.overlayMenuOpen = false;
+        if (!hala.callStartedAt) hala.callStartedAt = Date.now();
+        renderHalaTutor();
+        if (hala.mode === 'coach') {
+          if (hala.phase === 'idle') startHalaMic(false);
+        } else {
+          const hasUserTurn = Array.isArray(ui.aiMessages) && ui.aiMessages.some(m => m.role === 'user');
+          const lastAi = Array.isArray(ui.aiMessages) ? [...ui.aiMessages].reverse().find(m => m.role === 'ai') : null;
+          if (!hasUserTurn && lastAi && hala.phase === 'idle') {
+            speakHalaLine(lastAi.text || lastAi.en || '', isZh, hala.rate, true);
+          } else if (hala.phase === 'idle') {
+            startHalaMic(false);
+          }
+        }
+      } else {
+        stopTutorMedia(false);
+        if (typeof showToast === 'function') showToast('Đã dừng cuộc gọi rảnh tay.');
+        renderHalaTutor();
       }
-      renderHalaTutor();
       return;
     }
     if (act === 'toggle-focus') {
       hala.focusOverlay = !hala.focusOverlay;
+      hala.overlayMenuOpen = false;
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'exit-live-call') {
+      hala.focusOverlay = false;
+      hala.overlayMenuOpen = false;
+      hala.handsFree = false;
+      stopTutorMedia(false);
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'toggle-overlay-menu') {
+      hala.overlayMenuOpen = !hala.overlayMenuOpen;
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'toggle-overlay-sub') {
+      hala.overlayShowSub = !hala.overlayShowSub;
+      hala.overlayMenuOpen = false;
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'set-persona') {
+      hala.personaId = btn.dataset.val || 'casual';
+      const pObj = HALA_PERSONAS.find(x => x.id === hala.personaId);
+      if (typeof showToast === 'function' && pObj) showToast(`🐰 Đã chuyển phong cách: ${pObj.label}`);
       renderHalaTutor();
       return;
     }

@@ -326,12 +326,34 @@
           if (token !== _speechSeqToken) return;
           setTimeout(playNext, seg.pauseMs || 140);
         };
-        if (seg.lang === 'vi') {
-          speakVietnamese(seg.text, seg.rate || 1.05, afterSeg);
-        } else if (seg.lang === 'zh') {
-          speakChinese(seg.text, seg.rate || 0.94, afterSeg);
+        const playFallback = () => {
+          if (seg.lang === 'vi') speakVietnamese(seg.text, seg.rate || 1.05, afterSeg);
+          else if (seg.lang === 'zh') speakChinese(seg.text, seg.rate || 0.94, afterSeg);
+          else speakText(seg.text, seg.rate || 0.96, undefined, afterSeg);
+        };
+        const isHttp = typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol);
+        if (seg.halaVoice && isHttp) {
+          const langCode = seg.lang === 'vi'
+            ? 'vi'
+            : (seg.lang === 'zh'
+                ? ((state && state.settings && state.settings.zhAccent === 'tw') ? 'zh-TW' : 'zh-CN')
+                : ((state && state.settings && state.settings.accent === 'uk') ? 'en-GB' : 'en-US'));
+          try {
+            const cleanTxt = String(seg.text || '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim().slice(0, 195);
+            if (!cleanTxt) { afterSeg(); return; }
+            const audio = new Audio(`/api/tts?mode=hala&lang=${encodeURIComponent(langCode)}&text=${encodeURIComponent(cleanTxt)}`);
+            audio.playbackRate = Math.max(0.75, Math.min(1.2, seg.rate || 1.0));
+            _enAudioEl = audio;
+            let settled = false;
+            const onFail = () => { if (settled) return; settled = true; if (_enAudioEl === audio) _enAudioEl = null; playFallback(); };
+            audio.onended = () => { if (settled) return; settled = true; if (_enAudioEl === audio) _enAudioEl = null; afterSeg(); };
+            audio.onerror = onFail;
+            audio.play().catch(onFail);
+          } catch (e) {
+            playFallback();
+          }
         } else {
-          speakText(seg.text, seg.rate || 0.96, undefined, afterSeg);
+          playFallback();
         }
       };
       playNext();

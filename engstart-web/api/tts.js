@@ -93,6 +93,95 @@ async function fetchGoogleTtsMp3(text, lang) {
   return { buf: Buffer.from(await r.arrayBuffer()), ct: 'audio/mpeg' };
 }
 
+
+const HALA_TTS_CACHE = new Map();
+
+function pcmToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const dataSize = pcmBuf.length;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(dataSize, 40);
+  return Buffer.concat([header, pcmBuf]);
+}
+
+async function fetchGeminiHalaTts(text, lang) {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const cacheKey = `${lang}|${text}`;
+  const cached = HALA_TTS_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
+
+  const isZh = /^zh/i.test(lang);
+  const isVi = /^vi/i.test(lang);
+  const isUk = /gb|uk/i.test(lang);
+  const voiceName = isZh ? 'Aoede' : 'Leda';
+  const styleHint = isZh
+    ? 'Speak warmly, cheerfully, and naturally like a playful friendly Mandarin speaking companion (Hala Rabbit style): '
+    : (isVi
+        ? 'Đọc giọng nữ trẻ trung, ấm áp, vui tươi và tự nhiên như người bạn đồng hành thân thiện: '
+        : `Speak warmly, playfully, and naturally in a cheerful ${isUk ? 'British' : 'American'} female voice like a friendly speaking companion (Hala Rabbit style): `);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const r = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: styleHint + text }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
+          }
+        }
+      })
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    const part = data?.candidates?.[0]?.content?.parts?.find(p => p?.inlineData?.data);
+    if (!part) return null;
+    const rawBuf = Buffer.from(part.inlineData.data, 'base64');
+    const mime = String(part.inlineData.mimeType || 'audio/L16;rate=24000');
+    let outBuf = rawBuf;
+    let outCt = mime;
+    if (/audio\/L16|audio\/pcm/i.test(mime)) {
+      const rateMatch = mime.match(/rate=(\d+)/i);
+      const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+      outBuf = pcmToWavBuffer(rawBuf, sampleRate, 1, 16);
+      outCt = 'audio/wav';
+    }
+    const audio = { buf: outBuf, ct: outCt };
+    if (HALA_TTS_CACHE.size >= 40) {
+      const firstKey = HALA_TTS_CACHE.keys().next().value;
+      if (firstKey) HALA_TTS_CACHE.delete(firstKey);
+    }
+    HALA_TTS_CACHE.set(cacheKey, { audio, at: Date.now() });
+    return audio;
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   const mode = String(req.query.mode || '').trim();
@@ -158,6 +247,22 @@ module.exports = async function handler(req, res) {
     }
 
     if (!text) return res.status(400).end('Missing text');
+
+    if (mode === 'hala') {
+      const halaAudio = await fetchGeminiHalaTts(text, lang);
+      if (halaAudio) {
+        res.setHeader('Content-Type', halaAudio.ct);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.status(200).send(halaAudio.buf);
+      }
+      const fallbackAudio = await fetchGoogleTtsMp3(text, lang);
+      if (fallbackAudio) {
+        res.setHeader('Content-Type', fallbackAudio.ct);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.status(200).send(fallbackAudio.buf);
+      }
+      return res.status(502).end('Hala TTS upstream failed');
+    }
 
     const isSingleEnWord = (mode === 'word' || /^[a-zA-Z'-]{1,28}$/.test(text)) && lang.toLowerCase().startsWith('en');
     if (isSingleEnWord) {

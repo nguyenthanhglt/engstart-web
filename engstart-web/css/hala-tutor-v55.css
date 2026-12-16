@@ -1096,3 +1096,305 @@ html.nt-dark .hala-coach-result-box.is-fix {
   border-color: rgba(251, 191, 36, 0.45) !important;
 }
 
+/* ==================== v62 MIDNIGHT HALA RABBIT CALL UI ==================== */
+.hr-midnight-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(18px, env(safe-area-inset-top)) 20px max(22px, env(safe-area-inset-bottom));
+  background: radial-gradient(circle at 50% 34%, #1E2E6E 0%, #131B45 48%, #0B102B 100%);
+  color: #F8FAFC;
+  overflow: hidden;
+  user-select: none;
+  transition: background 0.5s ease;
+}
+.hr-midnight-overlay.is-speaking {
+  background: radial-gradient(circle at 50% 34%, #1E4499 0%, #152259 48%, #0B102B 100%);
+}
+.hr-midnight-overlay.is-listening {
+  background: radial-gradient(circle at 50% 34%, #17345E 0%, #131D47 50%, #0B102B 100%);
+}
+
+/* Floating Bokeh Orbs */
+.hr-bokeh { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.hr-bokeh span {
+  position: absolute;
+  border-radius: 999px;
+  background: #6EE7B7;
+  box-shadow: 0 0 14px 4px rgba(110, 231, 183, 0.55);
+  opacity: 0.45;
+  animation: hrFloat 6s ease-in-out infinite alternate;
+}
+.hr-midnight-overlay.is-speaking .hr-bokeh span {
+  background: #38BDF8;
+  box-shadow: 0 0 16px 5px rgba(56, 189, 248, 0.6);
+}
+@keyframes hrFloat {
+  0% { transform: translateY(0) scale(0.9); opacity: 0.25; }
+  100% { transform: translateY(-18px) scale(1.18); opacity: 0.7; }
+}
+
+/* Top Bar */
+.hr-top-bar {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hr-circle-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #F8FAFC;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.hr-circle-btn:hover { background: rgba(255, 255, 255, 0.16); transform: scale(1.04); }
+.hr-title { font-size: 18px; font-weight: 800; letter-spacing: 0.6px; color: #FFFFFF; }
+.hr-timer { font-size: 12px; font-weight: 600; color: rgba(226, 232, 240, 0.72); margin-top: 1px; }
+
+.hr-menu-pop {
+  position: absolute;
+  top: 48px;
+  right: 0;
+  min-width: 190px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(15, 23, 52, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 30;
+}
+.hr-menu-pop button {
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #E2E8F0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.hr-menu-pop button:hover { background: rgba(255, 255, 255, 0.1); }
+
+/* Center Stage */
+.hr-center-stage {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.hr-aura-wrap {
+  position: relative;
+  width: 210px;
+  height: 210px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.hr-aura-glow {
+  position: absolute;
+  inset: -14px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.28) 0%, rgba(52, 211, 153, 0) 70%);
+  filter: blur(10px);
+  transition: background 0.4s ease, transform 0.4s ease;
+}
+.hr-midnight-overlay.is-speaking .hr-aura-glow {
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.48) 0%, rgba(37, 99, 235, 0) 72%);
+  animation: hrPulseAura 1.4s ease-in-out infinite alternate;
+}
+@keyframes hrPulseAura {
+  0% { transform: scale(0.96); opacity: 0.75; }
+  100% { transform: scale(1.12); opacity: 1; }
+}
+.hr-rabbit-svg {
+  position: relative;
+  z-index: 2;
+  width: 196px;
+  height: 204px;
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.35));
+  transition: transform 0.25s ease;
+}
+.hr-midnight-overlay.is-speaking .hr-rabbit-svg {
+  animation: hrBobTalk 0.9s ease-in-out infinite alternate;
+}
+@keyframes hrBobTalk {
+  0% { transform: translateY(0) rotate(-1deg); }
+  100% { transform: translateY(-6px) rotate(1deg); }
+}
+.hr-arc-label {
+  width: 240px;
+  height: 40px;
+  margin-top: -12px;
+  overflow: visible;
+}
+
+/* 4 Signature Neon Equalizer Bars */
+.hr-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: 58px;
+  margin-top: 8px;
+}
+.hr-bar {
+  width: 16px;
+  height: 26px;
+  border-radius: 999px;
+  background: #5EEAD4;
+  box-shadow: 0 0 18px rgba(94, 234, 212, 0.72);
+  transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+.hr-midnight-overlay.is-listening .hr-bar {
+  background: #6EE7B7;
+  box-shadow: 0 0 20px rgba(110, 231, 183, 0.78);
+  animation: hrBarListen 1.2s ease-in-out infinite alternate;
+}
+.hr-midnight-overlay.is-speaking .hr-bar {
+  background: #38BDF8;
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.85);
+  animation: hrBarSpeak 0.55s ease-in-out infinite alternate;
+}
+.hr-midnight-overlay.is-thinking .hr-bar {
+  background: #A5B4FC;
+  box-shadow: 0 0 18px rgba(165, 180, 252, 0.75);
+  animation: hrBarListen 0.7s ease-in-out infinite alternate;
+}
+.hr-bar.b1 { animation-delay: 0s !important; }
+.hr-bar.b2 { animation-delay: 0.14s !important; }
+.hr-bar.b3 { animation-delay: 0.28s !important; }
+.hr-bar.b4 { animation-delay: 0.42s !important; }
+@keyframes hrBarListen {
+  0% { height: 22px; }
+  100% { height: 34px; }
+}
+@keyframes hrBarSpeak {
+  0% { height: 20px; }
+  100% { height: 52px; }
+}
+
+.hr-sub-pill {
+  margin-top: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: rgba(15, 23, 52, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  text-align: center;
+}
+
+/* Bottom Turn Card & Persona Bar */
+.hr-bottom-zone {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.hr-turn-card {
+  width: 100%;
+  min-height: 118px;
+  padding: 18px 20px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.hr-turn-card.is-live {
+  border-color: rgba(110, 231, 183, 0.48);
+  background: rgba(16, 185, 129, 0.08);
+}
+.hr-mic-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.28);
+  color: #6EE7B7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 20px rgba(52, 211, 153, 0.35);
+}
+.hr-turn-card.is-live .hr-mic-circle {
+  background: rgba(52, 211, 153, 0.42);
+  animation: hrPulseAura 1.2s ease-in-out infinite alternate;
+}
+.hr-turn-text {
+  font-size: 15px;
+  font-weight: 600;
+  color: rgba(241, 245, 249, 0.86);
+  text-align: center;
+  line-height: 1.4;
+}
+.hr-barge-hint {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(226, 232, 240, 0.78);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hr-persona-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+}
+.hr-persona-btn {
+  background: transparent;
+  border: none;
+  color: rgba(148, 163, 184, 0.65);
+  cursor: pointer;
+  padding: 4px 6px;
+  transition: color 0.15s ease;
+}
+.hr-persona-btn.is-active {
+  color: #FFFFFF;
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.45);
+}
+.hr-persona-dot { color: rgba(110, 231, 183, 0.65); }
