@@ -1369,7 +1369,8 @@ html.nt-dark .hala-coach-result-box.is-fix {
 }
 
 .hr-arc-label {
-  width: 260px;
+  width: 310px;
+  max-width: 94%;
   height: 40px;
   margin-top: -8px;
   overflow: visible;
@@ -1517,3 +1518,98 @@ html.nt-dark .hala-coach-result-box.is-fix {
   text-shadow: 0 0 12px rgba(251, 191, 36, 0.45);
 }
 .hr-persona-dot { color: rgba(110, 231, 183, 0.55); }
+
+/* ==================== v65 LIVE CALL COACHING, HINTS & COMPACT VIEWPORT FIT ==================== */
+.hr-center-stage {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 4px 2px;
+}
+.hr-center-stage::-webkit-scrollbar { display: none; }
+
+.hr-coach-fix {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(252, 211, 77, 0.36);
+  color: #FEF3C7;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  backdrop-filter: blur(10px);
+}
+.hr-coach-fix.is-passed {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(110, 231, 183, 0.42);
+  color: #D1FAE5;
+}
+
+.hr-word-mini-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+.hr-word-mini {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #F8FAFC;
+  cursor: pointer;
+}
+.hr-word-mini.is-ok { background: rgba(16, 185, 129, 0.28); border-color: rgba(110, 231, 183, 0.55); color: #A7F3D0; }
+.hr-word-mini.is-near { background: rgba(245, 158, 11, 0.28); border-color: rgba(252, 211, 77, 0.6); color: #FDE68A; }
+.hr-word-mini.is-miss { background: rgba(244, 63, 94, 0.28); border-color: rgba(253, 164, 175, 0.6); color: #FECDD3; }
+
+.hr-hint-toggle {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(110, 231, 183, 0.28);
+  color: #D1FAE5;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.hr-hint-toggle:hover { background: rgba(255, 255, 255, 0.16); }
+
+.hr-hint-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+.hr-hint-chip {
+  background: rgba(6, 36, 28, 0.82);
+  border: 1px solid rgba(110, 231, 183, 0.34);
+  color: #ECFDF5;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.hr-hint-chip:hover { background: rgba(16, 185, 129, 0.28); transform: translateY(-1px); }
+
+@media (max-width: 440px) {
+  .hr-persona-dot { display: none; }
+  .hr-persona-bar { gap: 4px 12px; }
+}
+
+@media (max-height: 780px) {
+  .hr-aura-wrap { width: 170px; height: 170px; }
+  .nt-voice-orb { width: 142px; height: 142px; }
+  .nt-orb-core { width: 122px; height: 122px; }
+  .hr-bars { height: 42px; }
+  .hr-turn-card { min-height: 88px; padding: 12px 16px; gap: 6px; }
+  .hr-bottom-zone { gap: 10px; }
+}

@@ -1,8 +1,6 @@
-// Vercel Serverless Function v21: /api/tts
-// 1) mode=ipa&file=<Wikimedia.ogg>: Chỉ trả MP3 IPA hợp lệ; thiếu/lỗi âm thì báo lỗi, tuyệt đối không đọc thay bằng từ. Giao diện phát âm dùng tệp IPA MP3 đóng gói sẵn.
-//    mode=ipa-word&lang=en-GB|en-US&text=<word>: Chỉ bản MP3 đúng hậu tố -uk/-us; thiếu giọng thì trả 404.
-// 2) mode=word&lang=en-GB|en-US&text=<word>: Ưu tiên lấy MP3 thu âm người bản xứ thật từ từ điển (Oxford/Wiktionary qua dictionaryapi.dev), đúng giọng UK/US.
-// 3) Mặc định (cụm từ / câu / tiếng Trung): Phát MP3 giọng bản xứ tự nhiên chuẩn UK/US/zh-CN.
+// Vercel Serverless Function v65: /api/tts
+// - mode=ipa / ipa-word / word: Giữ nguyên tuyệt đối chuẩn IPA & từ điển UK/US
+// - mode=hala: Giọng gọi thoại tự nhiên (Gemini TTS có cooldown chống đơ + không đọc nhầm prompt + Google TTS nối chunk mượt không cắt cụt ở 200 ký tự)
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
@@ -28,7 +26,6 @@ async function fetchWikimediaMp3(filename, signal) {
   return { buf, ct };
 }
 
-// Opt-in pronunciation word lookup. Original word/phrase/Chinese modes below are unchanged.
 async function fetchIpaDictionaryWordMp3(word, lang, signal) {
   const suffix = String(lang).toLowerCase() === 'en-gb' ? '-uk.mp3' : '-us.mp3';
   const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`, {
@@ -84,17 +81,53 @@ async function fetchDictionaryWordMp3(word, lang) {
   return { buf: Buffer.from(await ar.arrayBuffer()), ct: 'audio/mpeg' };
 }
 
-async function fetchGoogleTtsMp3(text, lang) {
+function splitForGoogleTts(text, maxLen = 175) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+  const parts = clean.split(/(?<=[.!?;:。！？,，])\s*/).filter(Boolean);
+  const chunks = [];
+  let cur = '';
+  for (const p of parts) {
+    const joined = cur ? `${cur} ${p}` : p;
+    if (joined.length <= maxLen) {
+      cur = joined;
+    } else {
+      if (cur) chunks.push(cur);
+      if (p.length <= maxLen) cur = p;
+      else {
+        for (let i = 0; i < p.length; i += maxLen) chunks.push(p.slice(i, i + maxLen));
+        cur = '';
+      }
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.slice(0, 4);
+}
+
+async function fetchGoogleTtsSingle(text, lang) {
   const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(text)}`;
   const r = await fetch(url, {
     headers: { 'User-Agent': UA, 'Referer': 'https://translate.google.com/' }
   });
   if (!r.ok) return null;
-  return { buf: Buffer.from(await r.arrayBuffer()), ct: 'audio/mpeg' };
+  return Buffer.from(await r.arrayBuffer());
 }
 
+async function fetchGoogleTtsMp3(text, lang) {
+  const chunks = splitForGoogleTts(text, 175);
+  if (!chunks.length) return null;
+  const bufs = [];
+  for (const c of chunks) {
+    const b = await fetchGoogleTtsSingle(c, lang);
+    if (!b) return null;
+    bufs.push(b);
+  }
+  return { buf: Buffer.concat(bufs), ct: 'audio/mpeg' };
+}
 
 const HALA_TTS_CACHE = new Map();
+let geminiTtsCooldownUntil = 0;
 
 function pcmToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
   const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
@@ -117,25 +150,41 @@ function pcmToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSamp
   return Buffer.concat([header, pcmBuf]);
 }
 
-async function fetchGeminiHalaTts(text, lang) {
+async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
-  const cacheKey = `${lang}|${text}`;
+  if (Date.now() < geminiTtsCooldownUntil) return null;
+
+  // Keep ultra-short single words snappy via fast TTS instead of burning Gemini TTS RPM or misreading prompts
+  const trimmed = String(text || '').trim();
+  if (trimmed.length < 4) return null;
+
+  const cacheKey = `${lang}|${personaId}|${trimmed}`;
   const cached = HALA_TTS_CACHE.get(cacheKey);
   if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
 
   const isZh = /^zh/i.test(lang);
   const isVi = /^vi/i.test(lang);
   const isUk = /gb|uk/i.test(lang);
-  const voiceName = isZh ? 'Aoede' : 'Leda';
-  const styleHint = isZh
-    ? 'Speak warmly, cheerfully, and naturally like a playful friendly Mandarin speaking companion: '
-    : (isVi
-        ? 'Đọc giọng nữ trẻ trung, ấm áp, vui tươi và tự nhiên như người bạn đồng hành thân thiện: '
-        : `Speak warmly, playfully, and naturally in a cheerful ${isUk ? 'British' : 'American'} female voice like a friendly speaking companion: `);
+
+  // Pick a distinct, consistently warm voice per language/persona
+  const voiceName = isZh
+    ? (personaId === 'gentle' ? 'Aoede' : 'Zephyr')
+    : (isVi ? 'Aoede' : (personaId === 'drama' ? 'Puck' : 'Leda'));
+
+  // IMPORTANT: Never prepend Vietnamese prose instructions directly before text (Gemini TTS may speak the instruction aloud!).
+  // Use strict systemInstruction + clean transcript text only.
+  const toneDesc = personaId === 'drama'
+    ? 'lively, playful, upbeat, warm friend'
+    : (personaId === 'gentle'
+        ? 'gentle, calm, patient, encouraging tutor'
+        : 'cheeky, witty, playfully sarcastic and teasing close friend with expressive lively intonation');
+  const langLabel = isZh
+    ? (/tw/i.test(lang) ? 'Taiwan Mandarin Chinese' : 'Standard Mandarin Chinese')
+    : (isVi ? 'natural Southern/Northern Vietnamese' : `${isUk ? 'British' : 'American'} English`);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), 7500);
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
     const r = await fetch(url, {
@@ -143,7 +192,12 @@ async function fetchGeminiHalaTts(text, lang) {
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: styleHint + text }] }],
+        systemInstruction: {
+          parts: [{
+            text: `You are a TTS voice actor speaking ${langLabel} as a ${toneDesc}. Speak ONLY the exact user text naturally and expressively. Never add extra words, never read instructions.`
+          }]
+        },
+        contents: [{ parts: [{ text: trimmed }] }],
         generationConfig: {
           responseModalities: ['AUDIO'],
           speechConfig: {
@@ -154,7 +208,13 @@ async function fetchGeminiHalaTts(text, lang) {
         }
       })
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      // Back off on 429 / 403 / 404 so subsequent turns fall back instantly instead of waiting every time
+      if (r.status === 429 || r.status === 403 || r.status === 404) {
+        geminiTtsCooldownUntil = Date.now() + 90 * 1000;
+      }
+      return null;
+    }
     const data = await r.json();
     const part = data?.candidates?.[0]?.content?.parts?.find(p => p?.inlineData?.data);
     if (!part) return null;
@@ -169,7 +229,7 @@ async function fetchGeminiHalaTts(text, lang) {
       outCt = 'audio/wav';
     }
     const audio = { buf: outBuf, ct: outCt };
-    if (HALA_TTS_CACHE.size >= 40) {
+    if (HALA_TTS_CACHE.size >= 60) {
       const firstKey = HALA_TTS_CACHE.keys().next().value;
       if (firstKey) HALA_TTS_CACHE.delete(firstKey);
     }
@@ -184,10 +244,21 @@ async function fetchGeminiHalaTts(text, lang) {
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  const mode = String(req.query.mode || '').trim();
-  const file = String(req.query.file || '').trim();
-  const text = String(req.query.text || '').trim().slice(0, 200);
-  const lang = String(req.query.lang || 'en-GB').trim();
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(200).end();
+
+  const body = req.method === 'POST'
+    ? (typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body); } catch { return {}; } })() : (req.body || {}))
+    : {};
+  const q = req.query || {};
+
+  const mode = String(q.mode || body.mode || '').trim();
+  const file = String(q.file || body.file || '').trim();
+  const maxTextLen = mode === 'hala' ? 450 : 240;
+  const text = String(q.text || body.text || '').trim().slice(0, maxTextLen);
+  const lang = String(q.lang || body.lang || 'en-GB').trim();
+  const persona = String(q.persona || body.persona || 'sarcastic').trim();
 
   try {
     // IPA requests are terminal: never substitute a word or generated speech.
@@ -236,7 +307,6 @@ module.exports = async function handler(req, res) {
       } finally {
         clearTimeout(timeout);
       }
-      // Fallback giữ đúng tuyệt đối giọng en-GB hoặc en-US đã chọn (không bao giờ trộn giọng)
       const ttsAudio = await fetchGoogleTtsMp3(text, exactLang);
       if (ttsAudio) {
         res.setHeader('Content-Type', ttsAudio.ct);
@@ -249,7 +319,7 @@ module.exports = async function handler(req, res) {
     if (!text) return res.status(400).end('Missing text');
 
     if (mode === 'hala') {
-      const halaAudio = await fetchGeminiHalaTts(text, lang);
+      const halaAudio = await fetchGeminiHalaTts(text, lang, persona);
       if (halaAudio) {
         res.setHeader('Content-Type', halaAudio.ct);
         res.setHeader('Cache-Control', 'public, max-age=86400');

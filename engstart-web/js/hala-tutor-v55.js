@@ -26,7 +26,7 @@
           { label: 'Chia sẻ sở thích hoặc công việc', kw: /\b(like|love|enjoy|hobby|work|job|study|music|movie|coffee|travel|read|play)\b/i },
           { label: 'Hỏi lại Cô Sarah 1 câu', kw: /(\?|how about you|what about you|and you|do you|are you|where are)/i }
         ],
-        greeting: "Hi there! I'm Hala Sarah, your English buddy! What's your name, and how are you feeling today?",
+        greeting: "Hi there! I'm Sarah, your English buddy! What's your name, and how are you feeling today?",
         greetingVi: "Chào bạn! Mình là Cô Sarah, người bạn luyện nói tiếng Anh của bạn! Bạn tên là gì và hôm nay bạn cảm thấy thế nào?",
         suggestions: [
           { text: "Hi Sarah! I'm Minh, and I feel great today!", vi: "Chào Sarah! Mình là Minh, hôm nay mình thấy rất tuyệt!" },
@@ -72,14 +72,14 @@
         title: 'Gọi đồ uống ở quán cà phê',
         short: 'Quán cà phê',
         level: 'A0 · Đời sống',
-        roleDesc: 'Cô Sarah đóng vai nhân viên pha chế thân thiện tại Hala Cafe.',
+        roleDesc: 'Cô Sarah đóng vai nhân viên pha chế thân thiện tại Nguyễn Thành Cafe.',
         missions: [
           { label: 'Gọi 1 loại đồ uống bạn thích', kw: /\b(coffee|tea|latte|matcha|juice|water|espresso|cappuccino|order|have|drink|menu)\b/i },
           { label: 'Chọn đường/đá hoặc gọi thêm bánh', kw: /\b(ice|iced|hot|sugar|milk|sweet|less|no|black|cake|croissant|bread|pastry|size|large|medium)\b/i },
           { label: 'Hỏi giá, thanh toán hoặc cảm ơn', kw: /\b(much|price|pay|card|cash|dollar|bill|thank|thanks|here you are)\b/i }
         ],
-        greeting: "Good morning! Welcome to Hala Cafe! What can I get for you today?",
-        greetingVi: "Chào buổi sáng! Chào mừng bạn đến Hala Cafe! Hôm nay mình có thể phục vụ bạn món gì nhỉ?",
+        greeting: "Good morning! Welcome to Nguyen Thanh Cafe! What can I get for you today?",
+        greetingVi: "Chào buổi sáng! Chào mừng bạn đến Nguyễn Thành Cafe! Hôm nay mình có thể phục vụ bạn món gì nhỉ?",
         suggestions: [
           { text: "Could I have an iced coffee, please?", vi: "Cho mình một ly cà phê đá nhé?" },
           { text: "I'd like a cup of hot green tea.", vi: "Mình muốn một tách trà xanh nóng." },
@@ -280,7 +280,7 @@
             keyPhrase: { text: "on my mind", vi: "trong tâm trí tôi" },
             suggestions: [
               { text: "I want to learn 5 useful travel phrases!", vi: "Mình muốn học 5 câu du lịch hữu ích!" },
-              { text: "Thanks Hala! Practicing with you is super fun.", vi: "Cảm ơn Hala! Luyện nói với bạn vui lắm." }
+              { text: "Thanks Sarah! Practicing with you is super fun.", vi: "Cảm ơn Sarah! Luyện nói với bạn vui lắm." }
             ]
           }
         ]
@@ -532,7 +532,7 @@
   // ==================== HALA STATE ====================
   const hala = {
     mode: 'roleplay',       // 'roleplay' (Đối thoại trực tiếp) | 'coach' (Dạy nói 1-kèm-1 giọng Việt)
-    viVoiceCoach: false,    // Tắt mặc định để đối thoại mượt; người dùng có thể bật lại bất cứ lúc nào
+    viVoiceCoach: true,     // Bật mặc định: bạn nói Anh/Trung có lỗi là cô nói tiếng Việt sửa ngay!
     phase: 'idle',          // 'idle' | 'listening' | 'thinking' | 'speaking'
     emotion: 'happy',       // 'happy' | 'excited' | 'thinking' | 'encouraging' | 'surprised'
     handsFree: false,       // Auto-listen right after Rabbit finishes speaking
@@ -557,16 +557,153 @@
     noSpeechStreak: 0,
     autoListenTimer: null,
     timerInterval: null,
-    personaId: 'casual',    // 'casual' (BẠN BÈ TỰ NHIÊN) | 'drama' (VUI TÍNH HÀI HƯỚC) | 'gentle' (GIA SƯ DỊU DÀNG)
+    personaId: 'sarcastic', // 'sarcastic' (ĐÙA CỢT CHÂM BIẾM) | 'drama' (VUI TÍNH HÀI HƯỚC) | 'gentle' (GIA SƯ DỊU DÀNG)
     overlayShowSub: true,   // Hiện phụ đề gọn mặc định để dễ theo dõi; bấm ⋮ để ẩn nếu muốn
+    overlayShowHints: false,// Hiện gợi ý nhanh khi bí từ trong màn hình gọi
     overlayMenuOpen: false,
     keyPhrases: []          // Collected golden phrases during call
   };
 
+  // ==================== v65 HIGH-QUALITY AUDIO ENGINE WITH PREFETCH & AUTO-FALLBACK ====================
+  let halaSeqToken = 0;
+  let halaSharedAudio = null;
+  const halaBlobCache = new Map();
+
+  function ensureSharedAudio() {
+    if (!halaSharedAudio && typeof Audio !== 'undefined') {
+      halaSharedAudio = new Audio();
+      halaSharedAudio.preload = 'auto';
+    }
+    return halaSharedAudio;
+  }
+
+  function unlockHalaAudioSafe() {
+    try {
+      const a = ensureSharedAudio();
+      if (a && a.paused) {
+        a.muted = true;
+        a.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        const p = a.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => { a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
+        } else {
+          a.muted = false;
+        }
+      }
+    } catch (e) {}
+  }
+  if (typeof window !== 'undefined' && typeof window.unlockHalaAudio !== 'function') {
+    window.unlockHalaAudio = unlockHalaAudioSafe;
+  }
+
+  function resolveTtsLangCode(segLang) {
+    if (segLang === 'vi') return 'vi';
+    if (segLang === 'zh') {
+      return (typeof state !== 'undefined' && state.settings && state.settings.zhAccent === 'tw') ? 'zh-TW' : 'zh-CN';
+    }
+    return (typeof state !== 'undefined' && state.settings && state.settings.accent === 'uk') ? 'en-GB' : 'en-US';
+  }
+
+  function cleanTtsText(raw) {
+    return String(raw || '')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/[*_`#•~]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function prefetchHalaSegment(seg) {
+    if (!seg) return Promise.resolve(null);
+    const clean = cleanTtsText(seg.text);
+    if (!clean) return Promise.resolve(null);
+    const isHttp = typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol);
+    if (!isHttp) return Promise.resolve(null);
+
+    const langCode = resolveTtsLangCode(seg.lang);
+    const persona = hala.personaId || 'casual';
+    const key = `${langCode}|${persona}|${clean}`;
+    const existing = halaBlobCache.get(key);
+    if (existing) return existing;
+
+    const url = `/api/tts?mode=hala&lang=${encodeURIComponent(langCode)}&persona=${encodeURIComponent(persona)}&text=${encodeURIComponent(clean.slice(0, 440))}`;
+    const promise = fetch(url)
+      .then(res => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.blob();
+      })
+      .then(blob => {
+        if (!blob || blob.size < 200) return null;
+        return URL.createObjectURL(blob);
+      })
+      .catch(() => null);
+
+    if (halaBlobCache.size >= 30) {
+      const oldestKey = halaBlobCache.keys().next().value;
+      if (oldestKey) {
+        const oldP = halaBlobCache.get(oldestKey);
+        halaBlobCache.delete(oldestKey);
+        if (oldP && typeof oldP.then === 'function') {
+          oldP.then(u => { if (u) try { URL.revokeObjectURL(u); } catch (_) {} });
+        }
+      }
+    }
+    halaBlobCache.set(key, promise);
+    return promise;
+  }
+
+  function speakSegmentBrowserFallback(clean, segLang, rate, token, onDone) {
+    if (token !== halaSeqToken) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      onDone();
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      const langCode = resolveTtsLangCode(segLang);
+      u.lang = langCode === 'vi' ? 'vi-VN' : langCode;
+      u.rate = Math.max(0.7, Math.min(1.25, rate || 1.0));
+      const voices = window.speechSynthesis.getVoices() || [];
+      let picked = null;
+      if (segLang === 'vi') {
+        picked = voices.find(v => /^vi/i.test(v.lang) && /hoaimy|natural|google/i.test(v.name))
+          || voices.find(v => /^vi/i.test(v.lang));
+      } else if (segLang === 'zh') {
+        picked = voices.find(v => /^zh[-_]?(cn|hans|tw)/i.test(v.lang))
+          || voices.find(v => /^zh/i.test(v.lang));
+      } else {
+        const want = langCode.toLowerCase();
+        picked = voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want && /google|natural/i.test(v.name))
+          || voices.find(v => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === want)
+          || voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+      }
+      if (picked) u.voice = picked;
+      let doneCalled = false;
+      const finish = () => { if (doneCalled) return; doneCalled = true; onDone(); };
+      u.onend = finish;
+      u.onerror = finish;
+      window.speechSynthesis.speak(u);
+    } catch (e) {
+      onDone();
+    }
+  }
+
+  function stopHalaLocalAudio() {
+    halaSeqToken += 1;
+    try {
+      if (halaSharedAudio) {
+        halaSharedAudio.onended = null;
+        halaSharedAudio.onerror = null;
+        halaSharedAudio.pause();
+      }
+    } catch (e) {}
+    if (typeof stopAllSpeech === 'function') stopAllSpeech();
+  }
+
   const HALA_PERSONAS = [
-    { id: 'casual', label: 'BẠN BÈ TỰ NHIÊN', promptEn: 'Sarah (a warm, relaxed, friendly English speaking partner on Nguyễn Thành AI, casual and easygoing)', promptZh: '小美老师 (温柔轻松的日常中文口语伙伴，自然亲切)' },
-    { id: 'drama', label: 'VUI TÍNH HÀI HƯỚC', promptEn: 'Sarah (a witty, energetic, playful English speaking partner who reacts warmly and keeps the conversation fun)', promptZh: '小美老师 (风趣幽默、活泼开朗的中文口语伙伴，爱开玩笑互动)' },
-    { id: 'gentle', label: 'GIA SƯ DỊU DÀNG', promptEn: 'Teacher Sarah (a patient, calm, encouraging English tutor who speaks clearly and simply)', promptZh: '小美老师 (耐心温柔、语速清晰的中文口语导师)' }
+    { id: 'sarcastic', label: 'ĐÙA CỢT CHÂM BIẾM', short: '😏 Châm biếm', promptEn: 'Sarah (a cheeky, witty, playfully sarcastic English speaking buddy on Nguyễn Thành AI — Hala Rabbit teasing style: clever dry humor and affectionate light roasting, never mean)', promptZh: '小美老师 (风趣毒舌但超可爱的中文口语损友，爱善意吐槽调侃、自带幽默感)' },
+    { id: 'drama', label: 'VUI TÍNH HÀI HƯỚC', short: '😄 Vui tính', promptEn: 'Sarah (a witty, energetic, playful English speaking partner who reacts warmly and keeps the conversation fun)', promptZh: '小美老师 (风趣幽默、活泼开朗的中文口语伙伴，爱开玩笑互动)' },
+    { id: 'gentle', label: 'GIA SƯ DỊU DÀNG', short: '🌷 Dịu dàng', promptEn: 'Teacher Sarah (a patient, calm, encouraging English tutor who speaks clearly and simply)', promptZh: '小美老师 (耐心温柔、语速清晰的中文口语导师)' }
   ];
 
   function getActivePersona(isZh) {
@@ -669,9 +806,9 @@
       : Math.max(76, Math.min(95, 80 + Math.min(14, t.split(/\s+/).length * 2)));
 
     if (!isZh) {
-      // Common Vietnamese-English mistakes & Hala-style upgrades
-      if (/\bi\s+(happy|sad|tired|hungry|busy|fine|good|ready|sorry|excited|great)\b/i.test(lower)) {
-        const adj = lower.match(/\bi\s+(happy|sad|tired|hungry|busy|fine|good|ready|sorry|excited|great)\b/i)[1];
+      // Common Vietnamese-English mistakes & natural speaking upgrades
+      if (/\bi\s+(happy|sad|tired|hungry|busy|fine|good|ready|sorry|excited|great|cold|hot|sleepy|late)\b/i.test(lower)) {
+        const adj = lower.match(/\bi\s+(happy|sad|tired|hungry|busy|fine|good|ready|sorry|excited|great|cold|hot|sleepy|late)\b/i)[1];
         correction = t.replace(new RegExp(`\\bI\\s+${adj}\\b`, 'i'), `I am ${adj}`);
         betterWay = `I'm feeling really ${adj} today!`;
         tip = `Trước tính từ "${adj}" nhớ thêm "am" (I'm ${adj}) để chuẩn ngữ pháp nhé!`;
@@ -681,29 +818,65 @@
         betterWay = "I'm from Vietnam.";
         tip = 'Nhớ thêm động từ to-be "am" → "I am from..." hoặc nói gọn "I\'m from...".';
         grammar = 74; natural = 80;
+      } else if (/\bmy\s+name\s+(?!is\b|was\b)([a-z]+)/i.test(lower)) {
+        correction = t.replace(/\bmy\s+name\s+/i, 'My name is ');
+        tip = 'Giới thiệu tên nhớ có "is" nha → "My name is..." hoặc nói gọn "I\'m...".';
+        grammar = 74; natural = 80;
+      } else if (/\bi\s+am\s+(go|like|love|want|eat|drink|work|study|live|have|need)\b/i.test(lower)) {
+        const v = lower.match(/\bi\s+am\s+(go|like|love|want|eat|drink|work|study|live|have|need)\b/i)[1];
+        correction = t.replace(new RegExp(`\\bI\\s+am\\s+${v}\\b`, 'i'), `I ${v}`);
+        tip = `Trước động từ thường "${v}" mình bỏ chữ "am" đi nhé, chỉ nói "I ${v}..." thôi!`;
+        grammar = 72; natural = 76;
       } else if (/\bi\s+very\s+(like|love|enjoy)\b/i.test(lower)) {
         correction = t.replace(/\bi\s+very\s+(like|love|enjoy)\b/i, 'I really $1');
         betterWay = correction + '!';
         tip = 'Người bản xứ dùng "really like" hoặc "like ... very much" thay vì "very like".';
         grammar = 74; natural = 76;
+      } else if (/\b(like|love|enjoy)\s+(eat|drink|listen|watch|read|play|travel|sleep|cook|swim)\b/i.test(lower)) {
+        const m = lower.match(/\b(like|love|enjoy)\s+(eat|drink|listen|watch|read|play|travel|sleep|cook|swim)\b/i);
+        const ingMap = { eat: 'eating', drink: 'drinking', listen: 'listening to', watch: 'watching', read: 'reading', play: 'playing', travel: 'traveling', sleep: 'sleeping', cook: 'cooking', swim: 'swimming' };
+        correction = t.replace(new RegExp(`\\b${m[1]}\\s+${m[2]}\\b`, 'i'), `${m[1]} ${ingMap[m[2]]}`);
+        tip = `Sau "${m[1]}" mình thêm đuôi -ing thành "${m[1]} ${ingMap[m[2]]}" nghe mới chuẩn và tự nhiên nhé!`;
+        grammar = 75; natural = 78;
+      } else if (/\bwant\s+(go|eat|drink|buy|visit|learn|practice|sleep|rest|travel)\b/i.test(lower)) {
+        const v = lower.match(/\bwant\s+(go|eat|drink|buy|visit|learn|practice|sleep|rest|travel)\b/i)[1];
+        correction = t.replace(new RegExp(`\\bwant\\s+${v}\\b`, 'i'), `want to ${v}`);
+        tip = `Sau "want" cần thêm chữ "to" trước động từ → "want to ${v}" nhé!`;
+        grammar = 75; natural = 80;
       } else if (/\bgo\s+to\s+home\b/i.test(lower)) {
         correction = t.replace(/\bgo\s+to\s+home\b/i, 'go home');
         betterWay = "I'm going home now.";
         tip = 'Trước "home" không cần giới từ "to" → chỉ cần nói "go home" là chuẩn!';
         grammar = 75; natural = 82;
-      } else if (/\bi\s+no\s+have\b/i.test(lower)) {
-        correction = t.replace(/\bi\s+no\s+have\b/i, "I don't have");
-        tip = 'Phủ định của "have" dùng "don\'t have" thay vì "no have" nhé!';
+      } else if (/\bi\s+(no|not)\s+(have|like|want|know|understand)\b/i.test(lower)) {
+        const m = lower.match(/\bi\s+(no|not)\s+(have|like|want|know|understand)\b/i);
+        correction = t.replace(new RegExp(`\\bI\\s+${m[1]}\\s+${m[2]}\\b`, 'i'), `I don't ${m[2]}`);
+        tip = `Phủ định của "${m[2]}" dùng "don't ${m[2]}" thay vì "${m[1]} ${m[2]}" nhé!`;
         grammar = 70; natural = 75;
+      } else if (/\b(he|she)\s+don'?t\b/i.test(lower)) {
+        const subj = lower.match(/\b(he|she)\s+don'?t\b/i)[1];
+        correction = t.replace(/\b(he|she)\s+don'?t\b/i, `${subj} doesn't`);
+        tip = `Với "${subj}" mình dùng "doesn't" thay vì "don't" nhé!`;
+        grammar = 72; natural = 78;
       } else if (/\b(he|she)\s+(go|like|want|have)\b/i.test(lower)) {
         const m = lower.match(/\b(he|she)\s+(go|like|want|have)\b/i);
         const fixMap = { go: 'goes', like: 'likes', want: 'wants', have: 'has' };
         correction = t.replace(new RegExp(`\\b${m[1]}\\s+${m[2]}\\b`, 'i'), `${m[1]} ${fixMap[m[2]]}`);
         tip = `Với chủ ngữ "${m[1]}", động từ hiện tại đơn cần chia thành "${fixMap[m[2]]}".`;
         grammar = 74; natural = 82;
+      } else if (/\byesterday\b.*\b(go|eat|buy|see|meet)\b/i.test(lower)) {
+        const v = lower.match(/\b(go|eat|buy|see|meet)\b/i)[1];
+        const pastMap = { go: 'went', eat: 'ate', buy: 'bought', see: 'saw', meet: 'met' };
+        correction = t.replace(new RegExp(`\\b${v}\\b`, 'i'), pastMap[v]);
+        tip = `Có "yesterday" là chuyện hôm qua nên mình chia quá khứ "${v}" thành "${pastMap[v]}" nhé!`;
+        grammar = 74; natural = 80;
+      } else if (/\bhow\s+many\s+(money|price|cost)\b/i.test(lower)) {
+        correction = 'How much is it?';
+        tip = 'Hỏi giá tiền mình dùng "How much is it?" chứ không dùng "how many money" nha!';
+        grammar = 72; natural = 76;
       } else if (/\bvery\s+hard\b/i.test(lower)) {
         betterWay = t.replace(/\bvery\s+hard\b/i, 'quite challenging');
-        tip = 'Nâng cấp từ vựng kiểu Hala: thay "very hard" bằng "challenging" nghe tự nhiên và xịn hơn hẳn!';
+        tip = 'Nâng cấp từ vựng tự nhiên: thay "very hard" bằng "challenging" nghe tự nhiên và xịn hơn hẳn!';
         grammar = 92; natural = 84;
       } else if (/\bvery\s+good\b/i.test(lower)) {
         betterWay = t.replace(/\bvery\s+good\b/i, 'really great');
@@ -726,30 +899,45 @@
         tip = 'Câu nói rất rõ ràng và tự nhiên! Giữ vững nhịp này nhé ✨';
       }
     } else {
-      // Chinese beginner mistakes & Hala upgrades
-      if (/不有/.test(t)) {
-        correction = t.replace(/不有/g, '没有');
+      // Chinese beginner mistakes & natural speaking upgrades
+      if (/不有|不是有/.test(t)) {
+        correction = t.replace(/不是有|不有/g, '没有');
         betterWay = correction;
         betterPinyin = 'méiyǒu';
         tip = 'Phủ định của 有 (có) luôn là 没有 (méiyǒu), không nói 不有 nhé!';
         grammar = 72; natural = 78;
-      } else if (/喜欢很/.test(t)) {
-        correction = t.replace(/喜欢很/g, '很喜欢');
+      } else if (/喜欢很|开心很|好吃很|好喝很|忙很|累很/.test(t)) {
+        correction = t.replace(/(喜欢|开心|好吃|好喝|忙|累)很/g, '很$1');
         betterWay = correction;
-        betterPinyin = 'hěn xǐhuan';
-        tip = 'Trong tiếng Trung, 很 (rất) luôn đứng TRƯỚC động từ tâm lý → 很喜欢!';
+        betterPinyin = 'hěn ...';
+        tip = 'Trong tiếng Trung, chữ 很 (rất) luôn đứng TRƯỚC tính từ hoặc động từ tâm lý nha!';
         grammar = 74; natural = 78;
-      } else if (/一(奶茶|咖啡|茶)/.test(t)) {
-        correction = t.replace(/一(奶茶|咖啡|茶)/g, '一杯$1');
+      } else if (/我是(很好|开心|累|忙|漂亮|高兴)/.test(t)) {
+        correction = t.replace(/我是(很好|开心|累|忙|漂亮|高兴)/g, '我$1');
+        betterWay = correction.includes('很') ? correction : correction.replace(/^我/, '我很');
+        tip = 'Trước tính từ tiếng Trung không dùng 是 (shì), mình đổi sang 很 (hěn) nhé!';
+        grammar = 74; natural = 78;
+      } else if (/一(奶茶|咖啡|茶|水|啤酒)/.test(t)) {
+        correction = t.replace(/一(奶茶|咖啡|茶|水|啤酒)/g, '一杯$1');
         betterWay = `请给我${correction}。`;
         betterPinyin = 'Qǐng gěi wǒ yì bēi...';
         tip = 'Đừng quên lượng từ 杯 (bēi — ly/cốc) giữa số từ và đồ uống nhé!';
+        grammar = 76; natural = 80;
+      } else if (/一(衣服|外套|T恤|衬衫)/.test(t)) {
+        correction = t.replace(/一(衣服|外套|T恤|衬衫)/g, '一件$1');
+        betterPinyin = 'yí jiàn ...';
+        tip = 'Lượng từ cho quần áo là 件 (jiàn), nhớ thêm vào giữa số từ và danh từ nhé!';
         grammar = 76; natural = 80;
       } else if (/哪里去/.test(t)) {
         correction = t.replace(/哪里去/g, '去哪里');
         betterPinyin = 'qù nǎlǐ';
         tip = 'Trật tự chuẩn là Động từ + Địa điểm: 去哪里 (đi đâu).';
         grammar = 75; natural = 80;
+      } else if (/多少钱这/.test(t)) {
+        correction = '这个多少钱？';
+        betterPinyin = 'Zhège duōshao qián?';
+        tip = 'Trong tiếng Trung, chủ ngữ "cái này" (这个) đặt trước "bao nhiêu tiền" (多少钱) nhé!';
+        grammar = 76; natural = 80;
       } else if (sc && sc.id === 'zh-food' && /我要/.test(t) && !/请|谢谢/.test(t)) {
         betterWay = `${t.replace(/[。！!.]$/, '')}，谢谢！`;
         betterPinyin = '..., xièxie!';
@@ -844,7 +1032,7 @@
 
   function stopTutorMedia(stopMicToo = true, clearOverlays = false) {
     clearAutoListen();
-    if (typeof stopAllSpeech === 'function') stopAllSpeech();
+    stopHalaLocalAudio();
     if (stopMicToo && typeof ui !== 'undefined' && ui.activeRecognition) {
       try { ui.activeRecognition.abort(); } catch (e) {}
       ui.activeRecognition = null;
@@ -856,6 +1044,7 @@
     if (clearOverlays) {
       hala.focusOverlay = false;
       hala.showReport = false;
+      hala.overlayMenuOpen = false;
       const p = document.getElementById('hala-portal');
       if (p) p.innerHTML = '';
     }
@@ -878,42 +1067,89 @@
   }
 
   function speakHalaSequence(segments, triggerAutoListen) {
-    const cleanSegs = (Array.isArray(segments) ? segments : []).filter(s => s && String(s.text || '').trim()).map(s => ({ ...s, halaVoice: true }));
+    const cleanSegs = (Array.isArray(segments) ? segments : [])
+      .filter(s => s && cleanTtsText(s.text))
+      .map(s => ({ ...s, text: String(s.text).trim() }));
     if (!cleanSegs.length) {
       hala.phase = 'idle';
       renderHalaTutor();
       return;
     }
     clearAutoListen();
-    if (typeof stopAllSpeech === 'function') stopAllSpeech();
+    stopHalaLocalAudio();
+    const token = halaSeqToken;
+
     hala.phase = 'speaking';
     hala.liveSpeechText = cleanSegs[0].text;
     hala.liveSpeechLang = cleanSegs[0].lang || 'vi';
     renderHalaTutor();
 
-    const onDone = () => {
+    const finishAll = () => {
+      if (token !== halaSeqToken) return;
       if (hala.phase === 'speaking') hala.phase = 'idle';
       renderHalaTutor();
       if (triggerAutoListen && hala.handsFree && typeof state !== 'undefined' && state.mainNav === 'tutor' && !hala.showReport) {
         clearAutoListen();
         hala.autoListenTimer = setTimeout(() => {
+          if (token !== halaSeqToken) return;
           if (hala.handsFree && hala.phase === 'idle' && state.mainNav === 'tutor' && !hala.showReport) {
             startHalaMic(false);
           }
-        }, 680);
+        }, 420);
       }
     };
 
-    if (typeof speakBilingualSequence === 'function') {
-      speakBilingualSequence(cleanSegs, (seg) => {
-        hala.liveSpeechText = seg.text;
-        hala.liveSpeechLang = seg.lang || 'vi';
-        updateLiveRibbonDom();
-      }, onDone);
-    } else {
-      const first = cleanSegs[0];
-      speakHalaLine(first.text, first.lang === 'zh', first.rate || hala.rate, triggerAutoListen);
-    }
+    // Kick off prefetch for segment 0 (and segment 1 right after) so transitions have near-zero dead air!
+    let idx = 0;
+    const playStep = () => {
+      if (token !== halaSeqToken) return;
+      if (idx >= cleanSegs.length) { finishAll(); return; }
+      const seg = cleanSegs[idx];
+      const nextSeg = cleanSegs[idx + 1] || null;
+      idx += 1;
+
+      hala.liveSpeechText = seg.text;
+      hala.liveSpeechLang = seg.lang || 'vi';
+      updateLiveRibbonDom();
+
+      // Prefetch next segment in parallel while current segment loads/plays
+      if (nextSeg) prefetchHalaSegment(nextSeg);
+
+      const clean = cleanTtsText(seg.text);
+      const afterSeg = () => {
+        if (token !== halaSeqToken) return;
+        setTimeout(playStep, seg.pauseMs || 120);
+      };
+
+      prefetchHalaSegment(seg).then(blobUrl => {
+        if (token !== halaSeqToken) return;
+        if (blobUrl) {
+          try {
+            const audio = ensureSharedAudio();
+            audio.onended = null;
+            audio.onerror = null;
+            audio.pause();
+            audio.src = blobUrl;
+            audio.playbackRate = Math.max(0.7, Math.min(1.25, seg.rate || (seg.lang === 'vi' ? 1.04 : hala.rate)));
+            let handled = false;
+            const onOk = () => { if (handled) return; handled = true; afterSeg(); };
+            const onErr = () => {
+              if (handled) return;
+              handled = true;
+              speakSegmentBrowserFallback(clean, seg.lang, seg.rate, token, afterSeg);
+            };
+            audio.onended = onOk;
+            audio.onerror = onErr;
+            const p = audio.play();
+            if (p && typeof p.catch === 'function') p.catch(onErr);
+            return;
+          } catch (e) {}
+        }
+        speakSegmentBrowserFallback(clean, seg.lang, seg.rate, token, afterSeg);
+      });
+    };
+
+    playStep();
   }
 
   function speakHalaLine(text, isZh, customRate, triggerAutoListen) {
@@ -1068,8 +1304,18 @@
 
     if (passed) {
       hala.emotion = 'excited';
-      feedbackVi = `${step.praiseVi} Bạn đạt ${pct}% độ chuẩn xác!`;
-      segments.push({ lang: 'vi', text: `Xuất sắc luôn! Bạn đạt ${pct} phần trăm. ${step.praiseVi}`, rate: 1.06, pauseMs: 180 });
+      const isSassy = hala.personaId === 'sarcastic';
+      feedbackVi = isSassy
+        ? `Úi chà, nay ăn gì mà đọc chuẩn tận ${pct}% vậy trời?! ${step.praiseVi}`
+        : `${step.praiseVi} Bạn đạt ${pct}% độ chuẩn xác!`;
+      segments.push({
+        lang: 'vi',
+        text: isSassy
+          ? `Ủa hôm nay uống nhầm nước thần hả bạn ơi, đọc chuẩn tận ${pct} phần trăm luôn! Suýt tưởng người bản xứ gọi nhầm số đó!`
+          : `Xuất sắc luôn! Bạn đạt ${pct} phần trăm. ${step.praiseVi}`,
+        rate: 1.06,
+        pauseMs: 180
+      });
       const stepKey = `${lesson.id}:${hala.coachStepIdx}`;
       if (!hala.coachPassedSteps[stepKey]) {
         hala.coachPassedSteps[stepKey] = true;
@@ -1079,32 +1325,45 @@
         if (typeof confetti === 'function') try { confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } }); } catch (_) {}
       }
       if (hala.coachStepIdx + 1 < lesson.steps.length) {
-        segments.push({ lang: 'vi', text: 'Bạn bấm nút Bước tiếp theo để mình học câu mới nha!', rate: 1.05 });
+        segments.push({ lang: 'vi', text: isSassy ? 'Cũng ra gì đấy, bấm Bước tiếp theo để cô thử thách câu khó hơn nha!' : 'Bạn bấm nút Bước tiếp theo để mình học câu mới nha!', rate: 1.05 });
       } else {
-        segments.push({ lang: 'vi', text: 'Chúc mừng bạn đã hoàn thành trọn vẹn bài dạy nói này rồi đó!', rate: 1.05 });
+        segments.push({ lang: 'vi', text: isSassy ? 'Đỉnh chóp! Coi như tốt nghiệp bài này rồi, khỏi cho cô cà khịa nữa nha!' : 'Chúc mừng bạn đã hoàn thành trọn vẹn bài dạy nói này rồi đó!', rate: 1.05 });
       }
     } else if (mistakeHit) {
       hala.emotion = 'encouraging';
-      feedbackVi = `${mistakeHit.voiceVi} Câu chuẩn là: “${step.target}”.`;
-      segments.push({ lang: 'vi', text: mistakeHit.voiceVi, rate: 1.05, pauseMs: 180 });
-      segments.push({ lang: 'vi', text: 'Mình đọc chuẩn câu này là:', rate: 1.05, pauseMs: 120 });
-      segments.push({ lang: isZh ? 'zh' : 'en', text: step.target, rate: 0.88, pauseMs: 220 });
-      segments.push({ lang: 'vi', text: 'Bạn bấm Micro thử đọc lại một lần nữa cùng cô nha!', rate: 1.05 });
+      const isSassy = hala.personaId === 'sarcastic';
+      const roastLead = isSassy ? 'Úi trời ơi, nghe câu này là biết dân Việt chính hiệu luôn nha! ' : '';
+      feedbackVi = `${roastLead}${mistakeHit.voiceVi} Câu chuẩn là: “${step.target}”.`;
+      segments.push({ lang: 'vi', text: roastLead + mistakeHit.voiceVi, rate: 1.06, pauseMs: 160 });
+      segments.push({ lang: 'vi', text: isSassy ? 'Nghe cô nói mẫu câu chuẩn xịn nè:' : 'Mình đọc chuẩn câu này là:', rate: 1.05, pauseMs: 110 });
+      segments.push({ lang: isZh ? 'zh' : 'en', text: step.target, rate: 0.88, pauseMs: 200 });
+      segments.push({ lang: 'vi', text: isSassy ? 'Rồi, bấm Micro phục thù đọc lại cô nghe thử coi!' : 'Bạn bấm Micro thử đọc lại một lần nữa cùng cô nha!', rate: 1.05 });
     } else if (nearTokens.length > 0) {
       hala.emotion = 'encouraging';
+      const isSassy = hala.personaId === 'sarcastic';
       const picks = nearTokens.slice(0, 2);
       const pickNames = picks.map(p => p.display.replace(/[.,!?]/g, '')).join(', ');
       const extraTip = findFocusTip(picks[0].clean);
-      feedbackVi = `Gần chuẩn rồi (${pct}%)! Bạn đọc hơi bị thiếu âm đuôi ở chữ: ${pickNames}.${extraTip ? ' Mẹo: ' + extraTip : ' Nhớ bật rõ âm cuối rồi đọc lại nhé!'}`;
-      segments.push({ lang: 'vi', text: `Ồ gần chuẩn rồi đó, bạn đạt ${pct} phần trăm! Cô nghe bạn hơi bị thiếu mất âm đuôi ở chữ`, rate: 1.05, pauseMs: 100 });
-      picks.forEach(p => {
-        segments.push({ lang: isZh ? 'zh' : 'en', text: p.display.replace(/[.,!?]/g, ''), rate: 0.78, pauseMs: 160 });
+      feedbackVi = isSassy
+        ? `Ơ kìa ${pct}% rồi mà vẫn nuốt gọn âm đuôi của chữ ${pickNames} hả bạn ơi?!${extraTip ? ' ' + extraTip : ' Bật rõ âm cuối lên mới tây được nhé!'}`
+        : `Gần chuẩn rồi (${pct}%)! Bạn đọc hơi bị thiếu âm đuôi ở chữ: ${pickNames}.${extraTip ? ' Mẹo: ' + extraTip : ' Nhớ bật rõ âm cuối rồi đọc lại nhé!'}`;
+      segments.push({
+        lang: 'vi',
+        text: isSassy
+          ? `Ủa alo, đạt ${pct} phần trăm rồi mà sao nỡ lòng nào nuốt mất âm đuôi ở chữ`
+          : `Ồ gần chuẩn rồi đó, bạn đạt ${pct} phần trăm! Cô nghe bạn hơi bị thiếu mất âm đuôi ở chữ`,
+        rate: 1.06,
+        pauseMs: 100
       });
-      if (extraTip) segments.push({ lang: 'vi', text: extraTip, rate: 1.05, pauseMs: 150 });
-      segments.push({ lang: 'vi', text: 'Nghe cô đọc lại chậm một nhịp rồi bạn thử nói lại nha:', rate: 1.05, pauseMs: 120 });
+      picks.forEach(p => {
+        segments.push({ lang: isZh ? 'zh' : 'en', text: p.display.replace(/[.,!?]/g, ''), rate: 0.78, pauseMs: 150 });
+      });
+      if (extraTip) segments.push({ lang: 'vi', text: extraTip, rate: 1.05, pauseMs: 140 });
+      segments.push({ lang: 'vi', text: isSassy ? 'Nghe lại một nhịp rồi đọc cho cô lác mắt thử nào:' : 'Nghe cô đọc lại chậm một nhịp rồi bạn thử nói lại nha:', rate: 1.05, pauseMs: 110 });
       segments.push({ lang: isZh ? 'zh' : 'en', text: step.target, rate: 0.86, pauseMs: 120 });
     } else {
       hala.emotion = 'encouraging';
+      const isSassy = hala.personaId === 'sarcastic';
       // Prefer meaningful words (longer or in focusWords) to point out
       const sortedMiss = [...missTokens].sort((a, b) => {
         const fa = findFocusTip(a.clean) ? 1 : 0;
@@ -1116,18 +1375,25 @@
       const pickNames = picks.map(p => p.display.replace(/[.,!?。！？，]/g, '')).join(' · ');
       const extraTip = picks.length ? findFocusTip(picks[0].clean) : '';
       const opener = okCount > 0
-        ? `Khá tốt rồi (${pct}%), cô nghe rõ ${okCount}/${activeTokens.length} từ bạn đọc!`
-        : `Chưa khớp lắm (${pct}%), không sao hết mình tập chậm lại cùng cô nhé!`;
-      feedbackVi = `${opener} Bị lướt hoặc chưa rõ chữ: ${pickNames}.${extraTip ? ' Gợi ý: ' + extraTip : ''}`;
+        ? (isSassy ? `Chà ${pct}%, cũng có nét đó nhưng vẫn bỏ quên mất mấy chữ:` : `Khá tốt rồi (${pct}%), cô nghe rõ ${okCount}/${activeTokens.length} từ bạn đọc! Bị lướt hoặc chưa rõ chữ:`)
+        : (isSassy ? `Ủa bạn vừa đọc tiếng nước nào vậy, khớp có ${pct}% à! Mình chậm lại chú ý chữ:` : `Chưa khớp lắm (${pct}%), không sao hết mình tập chậm lại cùng cô nhé! Bị lướt hoặc chưa rõ chữ:`);
+      feedbackVi = `${opener} ${pickNames}.${extraTip ? ' Gợi ý: ' + extraTip : ''}`;
 
-      segments.push({ lang: 'vi', text: okCount > 0 ? `Khá tốt rồi, bạn đạt ${pct} phần trăm! Nhưng cô nghe bị lướt hoặc chưa rõ chữ` : 'Không sao hết, mình cứ chậm rãi từng từ nha! Bạn chú ý chữ', rate: 1.05, pauseMs: 100 });
+      segments.push({
+        lang: 'vi',
+        text: okCount > 0
+          ? (isSassy ? `Hừm, được ${pct} phần trăm rồi mà vẫn làm rớt mất chữ` : `Khá tốt rồi, bạn đạt ${pct} phần trăm! Nhưng cô nghe bị lướt hoặc chưa rõ chữ`)
+          : (isSassy ? 'Haha bạn vừa đọc hơi bí ẩn nha, không sao, mình bám chắc chữ' : 'Không sao hết, mình cứ chậm rãi từng từ nha! Bạn chú ý chữ'),
+        rate: 1.06,
+        pauseMs: 100
+      });
       picks.forEach(p => {
-        segments.push({ lang: isZh ? 'zh' : 'en', text: p.display.replace(/[.,!?。！？，]/g, ''), rate: 0.76, pauseMs: 160 });
+        segments.push({ lang: isZh ? 'zh' : 'en', text: p.display.replace(/[.,!?。！？，]/g, ''), rate: 0.76, pauseMs: 150 });
       });
       if (extraTip) {
-        segments.push({ lang: 'vi', text: extraTip, rate: 1.05, pauseMs: 150 });
+        segments.push({ lang: 'vi', text: extraTip, rate: 1.05, pauseMs: 140 });
       }
-      segments.push({ lang: 'vi', text: 'Nghe cô đọc mẫu lại cả câu rồi bạn bấm Micro sửa lại nha:', rate: 1.05, pauseMs: 120 });
+      segments.push({ lang: 'vi', text: isSassy ? 'Nghe cô đọc mẫu lại rồi phục thù ngay nào:' : 'Nghe cô đọc mẫu lại cả câu rồi bạn bấm Micro sửa lại nha:', rate: 1.05, pauseMs: 110 });
       segments.push({ lang: isZh ? 'zh' : 'en', text: step.target, rate: 0.86, pauseMs: 100 });
     }
 
@@ -1211,18 +1477,18 @@
           hala.phase = 'idle';
           if (hala.handsFree && !isRetryMode && typeof state !== 'undefined' && state.mainNav === 'tutor' && !hala.showReport) {
             hala.noSpeechStreak += 1;
-            if (hala.noSpeechStreak < 6) {
+            if (hala.noSpeechStreak < 2) {
               renderHalaTutor();
               clearAutoListen();
               hala.autoListenTimer = setTimeout(() => {
                 if (hala.handsFree && hala.phase === 'idle' && state.mainNav === 'tutor' && !hala.showReport) {
                   startHalaMic(false);
                 }
-              }, 350);
+              }, 900);
               return;
             } else {
-              hala.handsFree = false;
-              if (typeof showToast === 'function') showToast('Đã tạm dừng cuộc gọi vì không nghe thấy giọng nói. Bấm "Gọi nói trực tiếp" để nói tiếp nhé!');
+              hala.noSpeechStreak = 0;
+              if (typeof showToast === 'function') showToast('Chưa nghe thấy giọng nói — chạm vào khung Micro bên dưới khi bạn sẵn sàng nói nhé!');
             }
           }
           if (isRetryMode) hala.retryTarget = null;
@@ -1259,12 +1525,15 @@
           finish(latestText, bestConf);
         } else if (latestText) {
           clearSilenceTimer();
+          // Give beginners extra breathing room when pausing mid-sentence (2.4s for 1-2 words, 1.95s otherwise)
+          const wordCount = isZh ? latestText.replace(/[^\u4e00-\u9fff]/g, '').length : latestText.split(/\s+/).filter(Boolean).length;
+          const waitMs = wordCount <= 2 ? 2400 : 1950;
           silenceTimer = setTimeout(() => {
             if (!delivered && latestText) {
               try { rec.stop(); } catch (e) {}
               finish(latestText, bestConf);
             }
-          }, 1400);
+          }, waitMs);
         }
       };
 
@@ -1291,7 +1560,6 @@
       hala.phase = 'idle';
       ui.isListening = false;
       ui.speechListening = false;
-      renderHalaTutor();
       ui.activeRecognition = null;
       if (typeof showToast === 'function') showToast('Không thể khởi động Micro lúc này.');
       renderHalaTutor();
@@ -1489,25 +1757,39 @@
       const spokenText = isZh ? (replyObj.zh || replyObj.text || '很好！请再说一遍。') : (replyObj.en || replyObj.text || 'Great job! Tell me more.');
       const targetLang = isZh ? 'zh' : 'en';
       const voiceSegs = [];
+      // Natural Hala-style coaching flow: ONLY interrupt with Vietnamese voice when there is an actual mistake,
+      // a meaningful native upgrade, or a Vietnamese help query — matching the active persona (Sarcastic / Drama / Gentle)!
       if (hala.viVoiceCoach && uMsg) {
+        const aiViVoice = String(replyObj.viCoachVoice || '').trim();
+        const isSassy = hala.personaId === 'sarcastic';
         if (uMsg.correction) {
-          const viExplain = replyObj.viCoachVoice || (`À cô hiểu ý bạn rồi! Mình chỉnh nhẹ một xíu nhé: ${uMsg.tip || 'bạn sửa lại cấu trúc như sau sẽ chuẩn hơn.'} Mình nói là`);
-          voiceSegs.push({ lang: 'vi', text: viExplain, rate: 1.05, pauseMs: 140 });
-          voiceSegs.push({ lang: targetLang, text: uMsg.correction, rate: 0.88, pauseMs: 220 });
-          voiceSegs.push({ lang: 'vi', text: 'Nào mình nói chuyện tiếp nhé!', rate: 1.06, pauseMs: 140 });
-        } else if (uMsg.betterWay) {
-          const viBetter = replyObj.viCoachVoice || (`Câu của bạn đúng ý rồi đó! Mách nhỏ cách người bản xứ nói nghe tự nhiên hơn nè:`);
-          voiceSegs.push({ lang: 'vi', text: viBetter, rate: 1.05, pauseMs: 140 });
-          voiceSegs.push({ lang: targetLang, text: uMsg.betterWay, rate: 0.9, pauseMs: 220 });
-          voiceSegs.push({ lang: 'vi', text: 'Mình tiếp tục nha!', rate: 1.06, pauseMs: 120 });
-        } else if (replyObj.viCoachVoice) {
-          voiceSegs.push({ lang: 'vi', text: replyObj.viCoachVoice, rate: 1.06, pauseMs: 150 });
-        } else {
-          const praises = ['Tự nhiên lắm!', 'Chuẩn luôn đó!', 'Bạn nói rõ quá!'];
-          voiceSegs.push({ lang: 'vi', text: praises[userMsgIdx % praises.length], rate: 1.08, pauseMs: 120 });
+          const sassyOpeners = [
+            'Ủa alo, nghe câu đó là biết dân Việt chính hiệu luôn nha!',
+            'Haha tự tin là tốt đó, nhưng người bản xứ nghe câu này chắc đứng hình 3 giây luôn!',
+            'Ái chà, bắt được lỗi nhỏ rồi nha bạn ơi!'
+          ];
+          const sassyLead = sassyOpeners[userMsgIdx % sassyOpeners.length];
+          const viExplain = aiViVoice || (isSassy
+            ? `${sassyLead} ${uMsg.tip || ''} Sửa lại cho xịn nè:`
+            : `À sửa nhẹ xíu nha: ${uMsg.tip || 'bạn nói lại như sau sẽ chuẩn hơn.'}`);
+          voiceSegs.push({ lang: 'vi', text: viExplain, rate: 1.06, pauseMs: 110 });
+          voiceSegs.push({ lang: targetLang, text: uMsg.correction, rate: 0.9, pauseMs: 190 });
+        } else if (uMsg.betterWay && uMsg.betterWay.toLowerCase() !== clean.toLowerCase()) {
+          const isShortReply = !isZh && clean.split(/\s+/).length <= 2;
+          const viBetter = aiViVoice || (isSassy
+            ? (isShortReply
+                ? 'Ủa trả lời tiết kiệm chữ dữ vậy bạn ơi, nói dài thêm xíu có tốn tiền đâu nè! Thử câu này coi:'
+                : 'Cũng tạm ổn đó, nhưng nói vậy hơi sách giáo khoa xíu nha! Dân bản xứ họ nói thế này mới sang nè:')
+            : 'Câu bạn ổn rồi, mách nhỏ cách nói tự nhiên như bản xứ nè:');
+          voiceSegs.push({ lang: 'vi', text: viBetter, rate: 1.06, pauseMs: 110 });
+          voiceSegs.push({ lang: targetLang, text: uMsg.betterWay, rate: 0.92, pauseMs: 190 });
+        } else if (aiViVoice) {
+          voiceSegs.push({ lang: 'vi', text: aiViVoice, rate: 1.06, pauseMs: 130 });
         }
-        uMsg.coachSegments = voiceSegs.slice(0, -1).length ? voiceSegs.slice(0, -1) : voiceSegs.slice();
-        uMsg.viCoachVoice = replyObj.viCoachVoice || uMsg.tip || '';
+        if (voiceSegs.length) {
+          uMsg.coachSegments = voiceSegs.slice();
+          uMsg.viCoachVoice = aiViVoice || uMsg.tip || '';
+        }
       }
       voiceSegs.push({ lang: targetLang, text: spokenText, rate: hala.rate, pauseMs: 100 });
 
@@ -1522,6 +1804,7 @@
       });
 
       ui.aiLoading = false;
+      hala.overlayShowHints = false;
       hala.emotion = replyObj.emotion || 'happy';
       if (typeof addXp === 'function') addXp(10, xpLabel);
       if (window.NT_ENGAGE && window.NT_ENGAGE.recordEvent) {
@@ -1529,7 +1812,7 @@
       }
       renderHalaTutor();
       if (ui.aiAutoSpeak || hala.handsFree) {
-        if (hala.viVoiceCoach && voiceSegs.length > 1) {
+        if (voiceSegs.length > 1) {
           speakHalaSequence(voiceSegs, true);
         } else {
           speakHalaLine(spokenText, isZh, hala.rate, true);
@@ -1555,6 +1838,7 @@
             mode: 'hala',
             lang: isZh ? 'zh' : 'en',
             topicTitle: sc.title,
+            personaId: hala.personaId || 'sarcastic',
             persona: getActivePersona(isZh),
             missions: (sc.missions || []).map(m => m.label),
             history: ui.aiMessages.slice(-8).map(m => ({ role: m.role, text: m.text || m.en || '' }))
@@ -1573,19 +1857,30 @@
       }
     }
 
-    // Priority 2: User's own Gemini API Key (optional)
+    // Priority 2: User's own Gemini API Key (optional — synced with 3 personas & fast non-thinking JSON mode)
     const apiKey = allowAi && typeof getActiveGeminiKey === 'function' ? getActiveGeminiKey() : '';
     if (apiKey) {
       try {
-        const historyText = ui.aiMessages.slice(-8).map(m => `${m.role === 'user' ? 'Student' : 'Nguyễn Thành AI'}: ${m.text || m.en}`).join('\n');
+        const historyText = ui.aiMessages.slice(-8).map(m => `${m.role === 'user' ? 'Student' : (isZh ? 'Cô Tiểu Mỹ' : 'Cô Sarah')}: ${m.text || m.en}`).join('\n');
         const mList = (sc.missions || []).map((m, i) => `${i}: ${m.label}`).join('\n');
+        const activePersona = getActivePersona(isZh);
+        const sassyHint = hala.personaId === 'sarcastic'
+          ? ' Use cheeky, playful sarcasm and affectionate light teasing like Hala Rabbit (never mean); in "viCoachVoice", tease them playfully in Vietnamese when fixing errors!'
+          : '';
         const prompt = isZh
-          ? `You are Teacher Xiaomei Rabbit (小美兔老师), a warm Hala-Rabbit-style bilingual Mandarin speaking coach helping a Vietnamese learner practice "${sc.title}". In "viCoachVoice", write 1-2 natural spoken Vietnamese sentences (xưng cô - bạn) pointing out any error or praising them warmly so it can be spoken aloud!\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"zh":"1-2 natural Simplified Chinese sentences + 1 easy follow-up question","pinyin":"tone-marked pinyin","vi":"Vietnamese translation","viCoachVoice":"natural spoken Vietnamese feedback pointing out mistakes","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native Chinese sentence or empty","betterPinyin":"pinyin or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","pinyin":"pinyin","vi":"meaning"},"suggestions":[{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."}]}`
-          : `You are Nguyễn Thành AI Teacher Sarah, a warm bilingual English speaking coach helping a Vietnamese learner practice "${sc.title}". In "viCoachVoice", write 1-2 natural spoken Vietnamese sentences (xưng cô - bạn) pointing out any mistake or praising them warmly so it can be spoken aloud!\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"en":"1-2 natural spoken English sentences + 1 easy follow-up question","vi":"Vietnamese translation","viCoachVoice":"natural spoken Vietnamese feedback pointing out mistakes","emotion":"happy|excited|encouraging|surprised","correction":"corrected sentence or empty","betterWay":"more native English sentence or empty","tip":"short Vietnamese tip","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","vi":"Vietnamese meaning"},"suggestions":[{"text":"...","vi":"..."},{"text":"...","vi":"..."},{"text":"...","vi":"..."}]}`;
+          ? `You are ${activePersona}, chatting on a super natural voice call with a Vietnamese learner (topic: "${sc.title}").${sassyHint} React warmly to their EXACT message in 12-28 Chinese characters + 1 easy follow-up question. ONLY fill "correction" and "viCoachVoice" (max 18 spoken Vietnamese words, xưng cô - bạn) if they made a real mistake or asked in Vietnamese; otherwise leave both empty string "".\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"zh":"...","pinyin":"tone-marked pinyin","vi":"Vietnamese translation","viCoachVoice":"","emotion":"happy|excited|encouraging|surprised","correction":"","betterWay":"","betterPinyin":"","tip":"short Vietnamese note","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","pinyin":"pinyin","vi":"meaning"},"suggestions":[{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."},{"zh":"...","pinyin":"...","vi":"..."}]}`
+          : `You are ${activePersona}, chatting on a super natural voice call with a Vietnamese learner (topic: "${sc.title}").${sassyHint} React warmly to their EXACT message with a lively tiny reaction + 1 short casual sentence + 1 easy follow-up question (10-22 words max). ONLY fill "correction" and "viCoachVoice" (max 18 spoken Vietnamese words, xưng cô - bạn) if they made a real mistake or asked in Vietnamese; otherwise leave both empty string "".\nMissions:\n${mList}\nConversation:\n${historyText}\nReturn ONLY raw JSON: {"en":"...","vi":"Vietnamese translation","viCoachVoice":"","emotion":"happy|excited|encouraging|surprised","correction":"","betterWay":"","tip":"short Vietnamese note","scores":{"grammar":88,"natural":85,"clarity":90},"completedMissions":[],"keyPhrase":{"text":"useful phrase","vi":"Vietnamese meaning"},"suggestions":[{"text":"...","vi":"..."},{"text":"...","vi":"..."},{"text":"...","vi":"..."}]}`;
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: (hala.personaId === 'drama' || hala.personaId === 'sarcastic') ? 0.9 : 0.76,
+              responseMimeType: 'application/json',
+              thinkingConfig: { thinkingBudget: 0 }
+            }
+          })
         });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
@@ -1600,7 +1895,7 @@
       }
     }
 
-    // Priority 3: Built-in Smart Hala Conversational Engine (works 100% offline/free)
+    // Priority 3: Built-in Natural Offline Conversational Engine (listens to user topic FIRST + honors 3 personas!)
     setTimeout(() => {
       const helpReply = checkVietnameseHelpQuery(clean, isZh);
       if (helpReply) {
@@ -1608,16 +1903,106 @@
         return;
       }
 
-      // Check scenario turns first so roleplay progresses smoothly, then smart keyword matcher
+      const q = clean.toLowerCase();
+      const pId = hala.personaId || 'sarcastic';
+      const reactPrefix = (enMap, zhMap) => (isZh ? (zhMap[pId] || zhMap.sarcastic) : (enMap[pId] || enMap.sarcastic));
+
+      // Check direct personal/topic intents FIRST so the AI feels like it actually heard what you said!
+      let directReply = null;
+      if (!isZh) {
+        if (/\b(how are you|how's your day|what about you|and you)\b/i.test(q)) {
+          const rx = reactPrefix({ sarcastic: "Look at you actually remembering to ask about me! Haha just kidding,", drama: "Haha, I'm doing awesome today!", gentle: "Thank you for asking!" }, {});
+          directReply = {
+            en: `${rx} I'm feeling super energized chatting with you! What's been the best part of your day?`,
+            vi: 'Ồ nay nhớ hỏi thăm cô luôn cơ đấy! Đùa xíu thôi, hôm nay cô thấy tràn đầy năng lượng khi nói chuyện cùng bạn. Điều vui nhất hôm nay của bạn là gì?',
+            emotion: 'excited',
+            suggestions: [
+              { text: "Drinking iced coffee this morning!", vi: "Uống ly cà phê đá sáng nay!" },
+              { text: "Practicing English with you right now!", vi: "Luyện nói tiếng Anh với cô ngay lúc này!" },
+              { text: "Having a nice lunch with friends.", vi: "Ăn trưa vui vẻ cùng bạn bè." }
+            ]
+          };
+        } else if (/\b(hungry|eat|food|pho|noodle|rice|dinner|lunch|breakfast|pizza|ramen)\b/i.test(q) && sc.id !== 'cafe') {
+          const rx = reactPrefix({ sarcastic: "Wow, talking about food again — totally shocked! Haha,", drama: "No way, I'm literally craving food right now!", gentle: "Mmm, talking about food is always fun!" }, {});
+          directReply = {
+            en: `${rx} what's your absolute favorite dish when you want a treat?`,
+            vi: 'Úi chà lại nói chuyện đồ ăn, bất ngờ ghê luôn á! Đùa thôi, món ăn yêu thích nhất của bạn mỗi khi muốn tự thưởng là gì?',
+            emotion: 'excited',
+            suggestions: [
+              { text: "I love Vietnamese beef pho!", vi: "Mình mê phở bò Việt Nam!" },
+              { text: "Usually hotpot or grilled BBQ!", vi: "Thường là lẩu hoặc đồ nướng!" },
+              { text: "Do you like Vietnamese food?", vi: "Cô có thích đồ ăn Việt Nam không?" }
+            ]
+          };
+        } else if (/\b(tired|busy|stress|exhausted|long day|hard day)\b/i.test(q)) {
+          const rx = reactPrefix({ sarcastic: "Oh no, working way too hard again? Someone needs a nap!", drama: "Oof, hang in there, my friend!", gentle: "I hear you, you worked hard today." }, {});
+          directReply = {
+            en: `${rx} Seriously though — what helps you unwind after work?`,
+            vi: 'Ôi lại làm việc căng quá rồi đúng không, có ai đó cần đi ngủ liền rồi đó! Nói nghiêm túc nè — sau giờ làm điều gì giúp bạn thư giãn nhất?',
+            emotion: 'encouraging',
+            suggestions: [
+              { text: "Listening to chill music helps a lot.", vi: "Nghe nhạc nhẹ giúp mình thư giãn lắm." },
+              { text: "Just taking a hot shower and sleeping!", vi: "Chỉ cần tắm nước ấm rồi đi ngủ thôi!" },
+              { text: "Chatting and learning something light.", vi: "Nói chuyện và học nhẹ nhàng một chút." }
+            ]
+          };
+        } else if (/\b(music|movie|film|song|book|game|sport|football|gym)\b/i.test(q)) {
+          const rx = reactPrefix({ sarcastic: "Ooh, look at you acting all cultured and cool! Just teasing —", drama: "Wait, really?! That's so cool!", gentle: "That sounds like a wonderful hobby!" }, {});
+          directReply = {
+            en: `${rx} do you usually do that alone to relax, or with friends?`,
+            vi: 'Ái chà, gu cũng ra gì và này nọ phết nhỉ! Trêu xíu thôi — bạn thường làm điều đó một mình hay rủ bạn bè cùng làm?',
+            emotion: 'happy',
+            suggestions: [
+              { text: "Mostly alone to recharge my energy.", vi: "Chủ yếu một mình để nạp lại năng lượng." },
+              { text: "With my close friends on weekends!", vi: "Cùng đám bạn thân vào cuối tuần!" }
+            ]
+          };
+        }
+      } else {
+        if (/(你呢|你怎么样|你好吗|老师呢)/.test(clean)) {
+          const rx = reactPrefix({}, { sarcastic: '哟，难得想起关心我呀！哈哈开玩笑的，', drama: '哇你太贴心啦！', gentle: '谢谢你问我呀～' });
+          directReply = {
+            zh: `${rx}我今天超级开心，能跟你聊天真好！你今天最开心的事是什么？`,
+            pinyin: 'Wǒ jīntiān chāojí kāixīn, néng gēn nǐ liáotiān zhēn hǎo! Nǐ jīntiān zuì kāixīn de shì shì shénme?',
+            vi: 'Ái chà, hiếm khi nhớ hỏi thăm cô ghê nha! Đùa xíu thôi, hôm nay cô vui lắm. Chuyện vui nhất hôm nay của bạn là gì?',
+            emotion: 'excited',
+            suggestions: [
+              { zh: '今天喝了一杯超好喝的咖啡！', pinyin: 'Jīntiān hē le yì bēi chāo hǎohē de kāfēi!', vi: 'Hôm nay uống được 1 ly cà phê siêu ngon!' },
+              { zh: '跟老师练习中文很开心！', pinyin: 'Gēn lǎoshī liànxí Zhōngwén hěn kāixīn!', vi: 'Luyện nói tiếng Trung với cô rất vui!' }
+            ]
+          };
+        } else if (/(累|忙|辛苦|困|烦)/.test(clean)) {
+          const rx = reactPrefix({}, { sarcastic: '哟，又装大忙人啦？快给自己放个小假吧！', drama: '天呐快抱抱自己，别太拼啦！', gentle: '辛苦你了，慢慢来没关系哦。' });
+          directReply = {
+            zh: `${rx}忙完以后，你最想吃什么或者做什么放松一下？`,
+            pinyin: 'Mángwán yǐhòu, nǐ zuì xiǎng chī shénme huòzhě zuò shénme fàngsōng yíxià?',
+            vi: 'Úi chà lại giả bộ người bận rộn nữa hả? Tự thưởng cho mình chút thời gian nghỉ ngơi đi nào! Xong việc bạn muốn ăn hay làm gì nhất?',
+            emotion: 'encouraging',
+            suggestions: [
+              { zh: '我想听音乐早点休息。', pinyin: 'Wǒ xiǎng tīng yīnyuè zǎodiǎn xiūxi.', vi: 'Mình muốn nghe nhạc rồi nghỉ sớm.' },
+              { zh: '我想喝一杯冰奶茶！', pinyin: 'Wǒ xiǎng hē yì bēi bīng nǎichá!', vi: 'Mình muốn uống một ly trà sữa đá!' }
+            ]
+          };
+        }
+      }
+
+      if (directReply) {
+        finishWithReply(directReply, isZh ? 'Trò chuyện với Cô Tiểu Mỹ (+10 XP)' : 'Trò chuyện với Cô giáo AI (+10 XP)');
+        return;
+      }
+
+      // Otherwise advance scenario turns with persona-flavored reaction!
       if (sc && Array.isArray(sc.turns) && ui.aiTurnIdx < sc.turns.length) {
         const turn = sc.turns[ui.aiTurnIdx];
         ui.aiTurnIdx += 1;
+        const flavorEn = pId === 'sarcastic' ? 'Oh, bold choice — haha just kidding! ' : (pId === 'drama' ? 'Haha, love that! ' : (pId === 'gentle' ? 'Nice job! ' : ''));
+        const flavorZh = pId === 'sarcastic' ? '哟，挺有想法嘛！' : (pId === 'drama' ? '哇塞！' : (pId === 'gentle' ? '说得真好！' : ''));
         finishWithReply({
-          en: !isZh ? turn.reply : undefined,
-          zh: isZh ? turn.reply : undefined,
+          en: !isZh ? (flavorEn + turn.reply) : undefined,
+          zh: isZh ? (flavorZh + turn.reply) : undefined,
           pinyin: turn.pinyin || '',
           vi: turn.vi || '',
-          emotion: 'happy',
+          emotion: (pId === 'drama' || pId === 'sarcastic') ? 'excited' : 'happy',
           keyPhrase: turn.keyPhrase || null,
           suggestions: turn.suggestions || []
         }, isZh ? 'Trò chuyện với Cô Tiểu Mỹ (+10 XP)' : 'Trò chuyện với Cô giáo AI (+10 XP)');
@@ -1626,7 +2011,7 @@
 
       const fallback = typeof generateSmartOfflineReply === 'function'
         ? generateSmartOfflineReply(clean, isZh, sc)
-        : { en: "That's awesome! Tell me a little more about that.", vi: 'Tuyệt quá! Kể thêm cho mình nghe chút nhé.', suggestions: [] };
+        : { en: "Ooh, that's awesome! Tell me a little more about that?", vi: 'Ồ tuyệt quá! Kể thêm cho cô nghe chút nữa đi?', suggestions: [] };
 
       finishWithReply({
         en: fallback.en,
@@ -1636,7 +2021,7 @@
         emotion: 'happy',
         suggestions: fallback.suggestions || []
       }, isZh ? 'Trò chuyện với Cô Tiểu Mỹ (+10 XP)' : 'Trò chuyện với Cô giáo AI (+10 XP)');
-    }, 420);
+    }, 320);
   }
 
   // ==================== SUMMARY REPORT CALCULATION ====================
@@ -1710,7 +2095,7 @@
   function renderStatusLabel(isZh) {
     if (hala.phase === 'listening') return isZh ? 'Cô Tiểu Mỹ đang lắng nghe...' : 'Cô Sarah đang lắng nghe...';
     if (hala.phase === 'thinking') return isZh ? 'Đang suy nghĩ câu trả lời...' : 'Đang phân tích & trả lời...';
-    if (hala.phase === 'speaking') return isZh ? 'Cô Cô Tiểu Mỹ đang nói' : 'Cô Cô Sarah đang nói';
+    if (hala.phase === 'speaking') return isZh ? 'Cô Tiểu Mỹ đang nói' : 'Cô Sarah đang nói';
     return hala.handsFree
       ? 'Chế độ Rảnh tay · Đang chờ bạn'
       : (isZh ? 'Sẵn sàng gọi thoại tiếng Trung' : 'Sẵn sàng gọi thoại tiếng Anh');
@@ -1729,7 +2114,7 @@
           <div class="flex items-start justify-between gap-3">
             <div>
               <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${isZh ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-700'}">
-                📋 Tổng kết cuộc gọi kiểu Hala
+                📋 Tổng kết cuộc gọi · Nguyễn Thành AI
               </span>
               <h3 class="text-lg font-extrabold text-slate-900 mt-1">${esc(sc.icon)} ${esc(sc.title)}</h3>
               <p class="text-xs text-slate-500">Thời lượng ${st.duration} · ${st.turns} lượt nói · ${st.doneMissions}/${st.totalMissions} nhiệm vụ</p>
@@ -1812,7 +2197,7 @@
           <span class="hala-speech-ribbon-tag hala-speech-tag ${isViTag ? 'is-vi' : 'is-target'}">
             ${isSpeaking
               ? (isViTag ? '🇻🇳 Cô giáo AI đang nói tiếng Việt' : (isZh ? '🇨🇳 Mẫu tiếng Trung' : '🇬🇧 Mẫu tiếng Anh'))
-              : '🇻🇳 Lời cô Thỏ hướng dẫn'}
+              : '🇻🇳 Lời Cô giáo AI hướng dẫn'}
           </span>
         </div>
         <div class="hala-speech-ribbon-text font-semibold">${esc(txt)}</div>
@@ -1943,7 +2328,7 @@
             <div class="hala-coach-prompt-box rounded-2xl border border-dashed border-slate-300 p-4 text-center space-y-2 bg-slate-50/50">
               <div class="text-sm font-extrabold text-slate-800">🎙️ Đến lượt bạn luyện nói!</div>
               <p class="text-xs text-slate-500 max-w-md mx-auto">
-                Bấm <b>🇻🇳 Cô giảng bài này</b> để nghe cô Thỏ hướng dẫn bằng tiếng Việt xen mẫu ${isZh ? 'tiếng Trung' : 'tiếng Anh'}, rồi bấm nút <b>Micro</b> đọc theo — cô sẽ nghe và chỉ lỗi sai bằng giọng Việt ngay lập tức!
+                Bấm <b>🇻🇳 Cô giảng bài này</b> để nghe Cô giáo AI hướng dẫn bằng tiếng Việt xen mẫu ${isZh ? 'tiếng Trung' : 'tiếng Anh'}, rồi bấm nút <b>Micro</b> đọc theo — cô sẽ nghe và chỉ lỗi sai bằng giọng Việt ngay lập tức!
               </p>
               <div class="flex flex-wrap justify-center gap-2 pt-1">
                 <button type="button" data-hala="coach-play-intro" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-extrabold text-slate-700">
@@ -1976,13 +2361,19 @@
 
   function renderFocusOverlay(isZh, sc, lastAi, lastUser) {
     if (!hala.focusOverlay) return '';
+    const isCoach = hala.mode === 'coach';
+    const curLesson = isCoach ? getCurrentCoachLesson() : null;
+    const curStep = isCoach ? getCurrentCoachStep() : null;
     const isSpeaking = hala.phase === 'speaking';
     const isThinking = hala.phase === 'thinking';
     const isListening = hala.phase === 'listening';
-    const mainTxt = lastAi ? (lastAi.text || lastAi.en || '') : '';
-    const subPinyin = lastAi && lastAi.pinyin ? lastAi.pinyin : '';
-    const subVi = lastAi && lastAi.vi ? lastAi.vi : '';
+    const mainTxt = isCoach ? (curStep ? curStep.target : '') : (lastAi ? (lastAi.text || lastAi.en || '') : '');
+    const subIpa = isCoach && curStep && curStep.ipa ? curStep.ipa : '';
+    const subPinyin = isCoach ? (curStep && curStep.pinyin ? curStep.pinyin : '') : (lastAi && lastAi.pinyin ? lastAi.pinyin : '');
+    const subVi = isCoach ? (curStep ? curStep.vi : '') : (lastAi && lastAi.vi ? lastAi.vi : '');
     const countdown = formatCountdown(Date.now() - hala.callStartedAt);
+    const att = isCoach ? hala.coachAttempt : null;
+    const roleplayFix = !isCoach && lastUser && (lastUser.correction || lastUser.betterWay) ? lastUser : null;
 
     return `
       <div class="hr-midnight-overlay ${isSpeaking ? 'is-speaking' : isThinking ? 'is-thinking' : 'is-listening'}">
@@ -2006,7 +2397,9 @@
           </button>
           <div class="text-center">
             <div class="hr-title">Nguyễn Thành AI</div>
-            <div class="hr-timer">kết thúc sau <span class="hala-call-countdown">${countdown}</span></div>
+            <div class="hr-timer">
+              ${isCoach && curLesson ? `${esc(curLesson.short)} · Bước ${hala.coachStepIdx + 1}/${curLesson.steps.length}` : `kết thúc sau <span class="hala-call-countdown">${countdown}</span>`}
+            </div>
           </div>
           <div class="relative">
             <button type="button" data-hala="toggle-overlay-menu" class="hr-circle-btn" aria-label="Tùy chọn">
@@ -2014,27 +2407,28 @@
             </button>
             ${hala.overlayMenuOpen ? `
               <div class="hr-menu-pop">
+                <button type="button" data-hala="toggle-vi-coach-overlay">${hala.viVoiceCoach ? '🇻🇳 Chỉ lỗi giọng Việt: BẬT' : '🇻🇳 Chỉ lỗi giọng Việt: Tắt'}</button>
                 <button type="button" data-hala="toggle-overlay-sub">${hala.overlayShowSub ? '🙈 Ẩn phụ đề' : '👁️ Hiện phụ đề'}</button>
-                <button type="button" data-hala="toggle-accent">${isZh ? (state?.settings?.zhAccent === 'tw' ? '🇹🇼 Giọng Đài Loan' : '🇨🇳 Giọng Phổ thông') : (state?.settings?.accent === 'uk' ? '🇬🇧 Giọng Anh–Anh' : '🇺🇸 Giọng Anh–Mỹ')}</button>
-                <button type="button" data-hala="cycle-rate">⚡ Tốc độ: ${hala.rate}x</button>
-                <button type="button" data-hala="open-report" style="color:#FDA4AF;">📊 Kết thúc &amp; Xem điểm</button>
+                <button type="button" data-hala="toggle-accent-overlay">${isZh ? (state?.settings?.zhAccent === 'tw' ? '🇹🇼 Giọng Đài Loan' : '🇨🇳 Giọng Phổ thông') : (state?.settings?.accent === 'uk' ? '🇬🇧 Giọng Anh–Anh' : '🇺🇸 Giọng Anh–Mỹ')}</button>
+                <button type="button" data-hala="cycle-rate-overlay">⚡ Tốc độ: ${hala.rate}x</button>
+                ${isCoach ? `<button type="button" data-hala="coach-play-intro-overlay">🎙️ Nghe cô giảng lại</button>` : `<button type="button" data-hala="open-report" style="color:#FDA4AF;">📊 Kết thúc &amp; Xem điểm</button>`}
               </div>
             ` : ''}
           </div>
         </div>
 
-        <!-- Center Mascot + Curved Name + 4 Neon Bars -->
+        <!-- Center Voice Orb + Curved Name + 4 Neon Bars + Smart Subtitles / Fix -->
         <div class="hr-center-stage">
-          <div class="hr-aura-wrap" data-hala="mic" title="Chạm vào Thỏ để nói hoặc ngắt lời">
+          <div class="hr-aura-wrap" data-hala="mic" title="Chạm vào quả cầu để nói hoặc ngắt lời">
             <div class="hr-aura-glow"></div>
             ${renderHalaCoolRabbitSvg(hala.phase)}
           </div>
 
-          <svg class="hr-arc-label" viewBox="0 0 260 44" aria-hidden="true">
+          <svg class="hr-arc-label" viewBox="0 0 340 46" aria-hidden="true">
             <defs>
-              <path id="hrArcPath" d="M 32,12 Q 130,44 228,12" />
+              <path id="hrArcPath" d="M 16,10 Q 170,44 324,10" />
             </defs>
-            <text fill="#F8FAFC" font-size="18" font-weight="800" letter-spacing="4.5" text-anchor="middle">
+            <text fill="#F8FAFC" font-size="15.5" font-weight="800" letter-spacing="2.2" text-anchor="middle">
               <textPath href="#hrArcPath" startOffset="50%">${isZh ? 'Tiểu Mỹ · Tiếng Trung' : 'Sarah · Tiếng Anh'}</textPath>
             </text>
           </svg>
@@ -2047,18 +2441,64 @@
             <span class="hr-bar b4"></span>
           </div>
 
-          <!-- Optional Subtle Subtitle Pill (only when user enables via ⋮) -->
+          <!-- Subtitle / Target Sentence Pill -->
           ${hala.overlayShowSub && mainTxt ? `
             <div class="hr-sub-pill">
+              ${isCoach ? `<div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300/90 mb-0.5">🎯 Câu mục tiêu luyện nói</div>` : ''}
               <div class="text-sm font-bold text-white leading-snug">${esc(mainTxt)}</div>
+              ${subIpa ? `<div class="text-[11px] text-amber-200/90 mt-0.5">${esc(subIpa)}</div>` : ''}
               ${subPinyin ? `<div class="text-xs text-sky-300 mt-0.5">${esc(subPinyin)}</div>` : ''}
               ${subVi ? `<div class="text-xs text-slate-300/90 mt-1">${esc(subVi)}</div>` : ''}
+              ${isSpeaking && hala.liveSpeechLang === 'vi' && hala.liveSpeechText ? `
+                <div class="text-[11px] text-emerald-200 mt-1.5 pt-1.5 border-t border-white/10">🇻🇳 ${esc(hala.liveSpeechText)}</div>
+              ` : ''}
             </div>
           ` : ''}
+
+          <!-- Compact Coaching Feedback inside Fullscreen Call -->
+          ${att ? `
+            <div class="hr-coach-fix ${att.passed ? 'is-passed' : ''}">
+              <div class="flex items-center justify-between gap-2 font-extrabold">
+                <span>${att.passed ? '🎉 Chuẩn rồi!' : '🔧 Góp ý nhanh'}</span>
+                <span>${att.pct}%</span>
+              </div>
+              <div class="mt-0.5">${esc(att.feedbackVi)}</div>
+              <div class="hr-word-mini-row">
+                ${att.tokens.filter(t => t.status !== 'punct').map(t => {
+                  const w = t.display.replace(/[.,!?。！？，]/g, '');
+                  return `<button type="button" data-hala="speak-slow" data-val="${esc(w)}" class="hr-word-mini is-${t.status}">${esc(t.display)}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          ` : (roleplayFix ? `
+            <div class="hr-coach-fix">
+              ${roleplayFix.correction ? `<div>🔧 <b>Sửa nhanh:</b> ${esc(roleplayFix.correction)}</div>` : ''}
+              ${!roleplayFix.correction && roleplayFix.betterWay ? `<div>✨ <b>Tự nhiên hơn:</b> ${esc(roleplayFix.betterWay)}</div>` : ''}
+              ${roleplayFix.tip ? `<div class="opacity-90 mt-0.5">💡 ${esc(roleplayFix.tip)}</div>` : ''}
+            </div>
+          ` : '')}
         </div>
 
-        <!-- Bottom Turn Card (Exact Nguyễn Thành AI Frosted Box when Listening / Idle) -->
+        <!-- Bottom Turn Card + Rescue Hints + Persona Bar -->
         <div class="hr-bottom-zone">
+          ${!isCoach && lastAi && lastAi.suggestions && lastAi.suggestions.length ? `
+            ${hala.overlayShowHints ? `
+              <div class="hr-hint-chips">
+                ${lastAi.suggestions.map(sg => {
+                  const val = isZh ? (sg.zh || sg.text || '') : (sg.text || '');
+                  return `<button type="button" data-hala="send-suggest" data-val="${esc(val)}" class="hr-hint-chip">💬 ${esc(val)}</button>`;
+                }).join('')}
+              </div>
+            ` : `
+              <button type="button" data-hala="toggle-overlay-hints" class="hr-hint-toggle">💡 Bí ý? Xem gợi ý trả lời</button>
+            `}
+          ` : (isCoach && curLesson ? `
+            <div class="flex items-center gap-2">
+              <button type="button" data-hala="coach-play-intro" class="hr-hint-toggle">🇻🇳 Nghe cô giảng</button>
+              ${hala.coachStepIdx + 1 < curLesson.steps.length ? `<button type="button" data-hala="coach-next" class="hr-hint-toggle">Bước tiếp theo →</button>` : ''}
+            </div>
+          ` : '')}
+
           ${!isSpeaking ? `
             <button type="button" data-hala="mic" class="hr-turn-card ${isListening ? 'is-live' : ''}">
               <span class="hr-mic-circle">
@@ -2127,7 +2567,7 @@
     const userAvatar = customAvatar || googleAvatar;
     const defaultCoachRibbon = isCoach && curStep
       ? (hala.coachAttempt ? hala.coachAttempt.feedbackVi : curStep.introVi)
-      : (hala.viVoiceCoach ? 'Đang bật chế độ cô Thỏ nói tiếng Việt chỉ lỗi sai trực tiếp sau mỗi câu bạn nói!' : sc.roleDesc);
+      : (hala.viVoiceCoach ? 'Đang bật chế độ Cô giáo AI nói tiếng Việt chỉ lỗi sai trực tiếp khi cần!' : sc.roleDesc);
 
     el.innerHTML = `
       <div class="hala-shell">
@@ -2236,6 +2676,18 @@
                     ${isCoach ? '🇻🇳 Cô giảng' : '🔊 Nghe lại'}
                   </button>
                 `}
+              </div>
+
+              <!-- Quick Persona Picker right on Studio Stage -->
+              <div class="flex flex-wrap items-center justify-center gap-1 pt-0.5 text-[11px] font-extrabold">
+                ${HALA_PERSONAS.map(p => {
+                  const act = hala.personaId === p.id;
+                  return `
+                    <button type="button" data-hala="set-persona" data-val="${p.id}" class="px-2.5 py-1 rounded-full border transition-all ${act ? (isZh ? 'bg-rose-600 text-white border-rose-600 shadow-2xs' : 'bg-indigo-600 text-white border-indigo-600 shadow-2xs') : 'bg-white/85 text-slate-600 border-slate-200 hover:bg-white'}">
+                      ${esc(p.short || p.label)}
+                    </button>
+                  `;
+                }).join('')}
               </div>
 
               <!-- Quick Voice Settings Strip (Vietnamese Coach Toggle, Speed, Accent, Auto-Speak) -->
@@ -2472,8 +2924,13 @@
       }
       const cds = document.querySelectorAll('.hala-call-countdown');
       if (cds.length) {
-        const cdStr = formatCountdown(Date.now() - hala.callStartedAt);
+        const elapsed = Date.now() - hala.callStartedAt;
+        const cdStr = formatCountdown(elapsed);
         cds.forEach(c => { c.textContent = cdStr; });
+        if (elapsed >= 600000 && hala.focusOverlay && hala.mode !== 'coach') {
+          if (typeof showToast === 'function') showToast('⏱ Hết 10 phút gọi thoại — cùng xem bảng tổng kết điểm của bạn nhé!');
+          openCallReport();
+        }
       }
     }, 1000);
   }
@@ -2484,6 +2941,11 @@
       hala.showReport = false;
       renderHalaTutor();
       return;
+    }
+    if (hala.overlayMenuOpen && !e.target.closest('.hr-menu-pop') && !e.target.closest('[data-hala="toggle-overlay-menu"]')) {
+      hala.overlayMenuOpen = false;
+      renderHalaTutor();
+      if (!e.target.closest('[data-hala]')) return;
     }
 
     const btn = e.target.closest('[data-hala]');
@@ -2594,6 +3056,7 @@
       return;
     }
     if (act === 'toggle-handsfree') {
+      unlockHalaAudioSafe();
       if (typeof window.unlockHalaAudio === 'function') window.unlockHalaAudio();
       hala.handsFree = !hala.handsFree;
       hala.noSpeechStreak = 0;
@@ -2601,10 +3064,11 @@
         ui.aiAutoSpeak = true;
         hala.focusOverlay = true;
         hala.overlayMenuOpen = false;
-        if (!hala.callStartedAt) hala.callStartedAt = Date.now();
+        hala.overlayShowHints = false;
+        hala.callStartedAt = Date.now();
         renderHalaTutor();
         if (hala.mode === 'coach') {
-          if (hala.phase === 'idle') startHalaMic(false);
+          if (hala.phase === 'idle') playCoachStepIntro(true);
         } else {
           const hasUserTurn = Array.isArray(ui.aiMessages) && ui.aiMessages.some(m => m.role === 'user');
           const lastAi = Array.isArray(ui.aiMessages) ? [...ui.aiMessages].reverse().find(m => m.role === 'ai') : null;
@@ -2615,23 +3079,27 @@
           }
         }
       } else {
-        stopTutorMedia(false);
+        stopTutorMedia(true);
         if (typeof showToast === 'function') showToast('Đã dừng cuộc gọi rảnh tay.');
         renderHalaTutor();
       }
       return;
     }
     if (act === 'toggle-focus') {
+      unlockHalaAudioSafe();
       hala.focusOverlay = !hala.focusOverlay;
       hala.overlayMenuOpen = false;
+      hala.overlayShowHints = false;
+      if (hala.focusOverlay) hala.callStartedAt = Date.now();
       renderHalaTutor();
       return;
     }
     if (act === 'exit-live-call') {
       hala.focusOverlay = false;
       hala.overlayMenuOpen = false;
+      hala.overlayShowHints = false;
       hala.handsFree = false;
-      stopTutorMedia(false);
+      stopTutorMedia(true);
       renderHalaTutor();
       return;
     }
@@ -2646,8 +3114,42 @@
       renderHalaTutor();
       return;
     }
+    if (act === 'toggle-overlay-hints') {
+      hala.overlayShowHints = !hala.overlayShowHints;
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'toggle-vi-coach-overlay') {
+      hala.viVoiceCoach = !hala.viVoiceCoach;
+      hala.overlayMenuOpen = false;
+      if (typeof showToast === 'function') {
+        showToast(hala.viVoiceCoach ? '🇻🇳 Đã bật: Cô sẽ chỉ lỗi bằng giọng Việt khi cần!' : 'Đã tắt giọng Việt: 100% ngoại ngữ.');
+      }
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'toggle-accent-overlay') {
+      state.settings = state.settings || {};
+      if (isZh) state.settings.zhAccent = state.settings.zhAccent === 'tw' ? 'cn' : 'tw';
+      else state.settings.accent = state.settings.accent === 'uk' ? 'us' : 'uk';
+      if (typeof saveState === 'function') saveState();
+      hala.overlayMenuOpen = false;
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'cycle-rate-overlay') {
+      hala.rate = hala.rate === 1.0 ? 0.75 : (hala.rate === 0.75 ? 1.15 : 1.0);
+      hala.overlayMenuOpen = false;
+      renderHalaTutor();
+      return;
+    }
+    if (act === 'coach-play-intro-overlay') {
+      hala.overlayMenuOpen = false;
+      playCoachStepIntro(true);
+      return;
+    }
     if (act === 'set-persona') {
-      hala.personaId = btn.dataset.val || 'casual';
+      hala.personaId = btn.dataset.val || 'sarcastic';
       const pObj = HALA_PERSONAS.find(x => x.id === hala.personaId);
       if (typeof showToast === 'function' && pObj) showToast(`✨ Đã chuyển phong cách: ${pObj.label}`);
       renderHalaTutor();
