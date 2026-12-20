@@ -1630,7 +1630,7 @@
       rec.onresult = ev => {
         if (!current()) return;
         const results = Array.from(ev.results || []);
-        latest = results.map(r => r[0]?.transcript?.trim() || '').join(isZh ? '' : ' ').trim();
+        latest = fixVietnameseNameMishear(results.map(r => r[0]?.transcript?.trim() || '').join(isZh ? '' : ' ').trim(), isZh);
         const conf = results.at(-1)?.[0]?.confidence;
         if (conf > 0 && conf <= 1) confidence = conf;
         if (!latest) return;
@@ -1816,10 +1816,11 @@
 
 
   function getLearnerGivenName() {
-    const full = String((typeof state !== 'undefined' && state.profile && state.profile.name) || '').trim();
-    if (!full) return '';
+    const meta = (typeof currentAuthUser !== 'undefined' && currentAuthUser && currentAuthUser.user_metadata) || {};
+    const custom = (typeof state !== 'undefined' && state.profile && state.profile.name && state.profile.name.trim()) || '';
+    const full = String(custom || meta.full_name || meta.name || 'Nguyễn Thành').trim();
     const parts = full.split(/\s+/).filter(Boolean);
-    return parts.length ? parts[parts.length - 1] : '';
+    return parts.length ? parts[parts.length - 1] : 'Thành';
   }
 
   function fixVietnameseNameMishear(rawText, isZh) {
