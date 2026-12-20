@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const tls = require('tls');
-// Vercel Serverless Function v75: /api/tts
+// Vercel Serverless Function v76: /api/tts
 // - mode=ipa / ipa-word / word: Giữ nguyên tuyệt đối chuẩn IPA & từ điển UK/US
 // - mode=hala: Giọng gọi thoại tự nhiên (Gemini TTS có cooldown chống đơ + không đọc nhầm prompt + Google TTS nối chunk mượt không cắt cụt ở 200 ký tự)
 
@@ -308,9 +308,9 @@ async function fetchOpenAiHalaTts(text, lang, personaId = 'sarcastic') {
 
 
 const HALA_ELEVEN_VOICES = {
-  sarcastic: 'EXAVITQu4vr4xnSDxMaL', // Sarah — crisp, expressive
-  drama: 'cgSgspJ2msm6clMCkdW9',     // Jessica — playful, upbeat
-  gentle: 'FGY2WhTYpPnrIDTdsKH5'     // Laura — warm, calm
+  sarcastic: { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah', stability: 0.28, style: 0.85, speed: 1.04 },   // Sắc sảo, lanh lợi, nhấn nhá trêu nhẹ
+  drama:     { id: 'IKne3meq5aSn9XLyUdCD', name: 'Charlie', stability: 0.22, style: 0.92, speed: 1.10 }, // Tươi vui, năng động (tông nam đối lập)
+  gentle:    { id: 'XrExE9yKIg1WjnnlVkGX', name: 'Matilda', stability: 0.85, style: 0.15, speed: 0.90 }  // Ấm áp, trầm dịu, chậm rãi
 };
 
 async function fetchElevenLabsHalaTts(text, lang, personaId = 'sarcastic') {
@@ -320,18 +320,15 @@ async function fetchElevenLabsHalaTts(text, lang, personaId = 'sarcastic') {
   if (!trimmed) return null;
 
   const pKey = personaId === 'drama' ? 'drama' : (personaId === 'gentle' ? 'gentle' : 'sarcastic');
-  const voiceId = HALA_ELEVEN_VOICES[pKey];
-  const cacheKey = `el|${lang}|${pKey}|${trimmed}`;
+  const cfg = HALA_ELEVEN_VOICES[pKey];
+  const cacheKey = `el2|${lang}|${pKey}|${trimmed}`;
   const cached = HALA_TTS_CACHE.get(cacheKey);
   if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
 
-  const stability = pKey === 'drama' ? 0.35 : (pKey === 'gentle' ? 0.72 : 0.45);
-  const style = pKey === 'drama' ? 0.65 : (pKey === 'gentle' ? 0.18 : 0.52);
-
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6500);
+  const timeout = setTimeout(() => controller.abort(), 7500);
   try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_22050_32`, {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${cfg.id}?output_format=mp3_44100_64`, {
       method: 'POST',
       signal: controller.signal,
       headers: {
@@ -340,14 +337,20 @@ async function fetchElevenLabsHalaTts(text, lang, personaId = 'sarcastic') {
       },
       body: JSON.stringify({
         text: trimmed,
-        model_id: 'eleven_flash_v2_5',
-        voice_settings: { stability, similarity_boost: 0.75, style, use_speaker_boost: true }
+        model_id: 'eleven_multilingual_v2',
+        voice_settings: {
+          stability: cfg.stability,
+          similarity_boost: 0.78,
+          style: cfg.style,
+          speed: cfg.speed,
+          use_speaker_boost: true
+        }
       })
     });
     if (!r.ok) return null;
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length < 100) return null;
-    const audio = { buf, ct: 'audio/mpeg', provider: 'elevenlabs', voiceName: pKey };
+    const audio = { buf, ct: 'audio/mpeg', provider: 'elevenlabs', voiceName: cfg.name };
     if (HALA_TTS_CACHE.size >= 60) {
       const firstKey = HALA_TTS_CACHE.keys().next().value;
       if (firstKey) HALA_TTS_CACHE.delete(firstKey);
