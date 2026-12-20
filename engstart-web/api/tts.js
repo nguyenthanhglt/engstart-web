@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const tls = require('tls');
-// Vercel Serverless Function v76: /api/tts
+// Vercel Serverless Function v78: /api/tts
 // - mode=ipa / ipa-word / word: Giữ nguyên tuyệt đối chuẩn IPA & từ điển UK/US
 // - mode=hala: Giọng gọi thoại tự nhiên (Gemini TTS có cooldown chống đơ + không đọc nhầm prompt + Google TTS nối chunk mượt không cắt cụt ở 200 ký tự)
 
@@ -314,6 +314,7 @@ const HALA_ELEVEN_VOICES = {
 };
 
 async function fetchElevenLabsHalaTts(text, lang, personaId = 'sarcastic') {
+  if (/^vi/i.test(lang)) return null; // Keep Vietnamese on native Vietnamese voices (avoid foreign accent + save quota)
   const apiKey = (process.env.ELEVENLABS_API_KEY || '').trim();
   if (!apiKey) return null;
   const trimmed = String(text || '').trim();
@@ -577,6 +578,7 @@ function pickGeminiHalaVoice(lang, personaId) {
 }
 
 async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
+  if (/^vi/i.test(lang)) return null; // Never route Vietnamese through English-accent Gemini TTS
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
   if (Date.now() < geminiTtsCooldownUntil) return null;
@@ -750,12 +752,23 @@ module.exports = async function handler(req, res) {
 
     if (mode === 'hala') {
       res.setHeader('Cache-Control', 'private, no-store');
+      const isVi = /^vi/i.test(lang);
       const azureAudio = await fetchAzureHalaTts(text, lang, persona);
       if (azureAudio) {
         res.setHeader('Content-Type', azureAudio.ct);
         res.setHeader('X-TTS-Provider', 'azure');
         res.setHeader('X-TTS-Voice', azureAudio.voiceName);
         return res.status(200).send(azureAudio.buf);
+      }
+      if (isVi) {
+        const viAudio = await fetchGoogleTtsMp3(text, 'vi');
+        if (viAudio) {
+          res.setHeader('Content-Type', viAudio.ct);
+          res.setHeader('X-TTS-Provider', 'vi-native');
+          res.setHeader('X-TTS-Voice', 'vi-native');
+          return res.status(200).send(viAudio.buf);
+        }
+        return res.status(502).end('Nguyễn Thành AI chưa phát được âm thanh tiếng Việt');
       }
       const openAiAudio = await fetchOpenAiHalaTts(text, lang, persona);
       if (openAiAudio) {
@@ -787,9 +800,10 @@ module.exports = async function handler(req, res) {
       }
       const fallbackAudio = await fetchGoogleTtsMp3(text, lang);
       if (fallbackAudio) {
+        const isVi = /^vi/i.test(lang);
         res.setHeader('Content-Type', fallbackAudio.ct);
-        res.setHeader('X-TTS-Provider', 'google');
-        res.setHeader('X-TTS-Voice', 'google-tts');
+        res.setHeader('X-TTS-Provider', isVi ? 'vi-native' : 'google');
+        res.setHeader('X-TTS-Voice', isVi ? 'vi-native' : 'google-tts');
         return res.status(200).send(fallbackAudio.buf);
       }
       return res.status(502).end('Nguyễn Thành AI chưa phát được âm thanh');
