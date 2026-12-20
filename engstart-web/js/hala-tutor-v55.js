@@ -557,6 +557,7 @@
     connection: '',
     voiceInterrupt: false,
     askingInVietnamese: false,
+    bilingualMic: true,
     blockedPlayback: null,
     showReport: false,
     revealedIds: {},        // For 'blind' listening mode tap-to-reveal
@@ -1542,11 +1543,226 @@
     }
   }
 
+  // ==================== BILINGUAL AUDIO MIC (MEDIA RECORDER -> GEMINI MULTIMODAL) ====================
+  let activeBilingualStop = null;
+  function canUseBilingualMic(isRetryMode, viInput) {
+    return !isRetryMode && !viInput && hala.mode !== 'coach' && hala.bilingualMic &&
+      navigator.onLine !== false && state.settings?.allowAi !== false &&
+      /^https?:$/.test(location.protocol) && typeof MediaRecorder !== 'undefined' &&
+      !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  }
+
+  function startBilingualAudioMic(automatic = false) {
+    if (activeBilingualStop) {
+      activeBilingualStop(false);
+      return;
+    }
+    stopTutorMedia(true);
+    if (!automatic) hala.noSpeechStreak = 0;
+    const isZh = getLang() === 'zh';
+    const token = ++halaSeqToken;
+    const current = () => token === halaSeqToken && state.mainNav === 'tutor' && !hala.showReport && !document.hidden;
+
+    let stream = null, recorder = null, audioCtx = null, vadTimer = null, done = false;
+    let chunks = [], hasSpoken = false, speechStart = 0, startedAt = Date.now(), lastLoudAt = Date.now(), noiseFloor = 0.015;
+    let manualSubmit = false;
+
+    const cleanup = () => {
+      clearInterval(vadTimer); vadTimer = null;
+      activeBilingualStop = null;
+      if (releaseMic === cancelOnly) releaseMic = null;
+      ui.isListening = ui.speechListening = false;
+      stopMeter();
+      try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      stream = null;
+      try { if (audioCtx && audioCtx.state !== 'closed') audioCtx.close(); } catch (_) {}
+      audioCtx = null;
+    };
+
+    const failAudio = err => {
+      if (done) return;
+      done = true;
+      cleanup();
+      hala.phase = 'idle';
+      hala.liveInterim = '';
+      if (err === 'no-speech') {
+        hala.noSpeechStreak++;
+        if (hala.handsFree && !document.hidden && hala.noSpeechStreak < 3) {
+          hala.notice = '';
+          renderHalaTutor();
+          scheduleListening(900);
+          return;
+        }
+        hala.notice = 'Chưa nghe rõ giọng bạn — chạm micro và nói tiếng Anh hoặc tiếng Việt nhé.';
+      } else if (err === 'not-allowed') {
+        hala.notice = 'Bạn hãy cho phép micro trong trình duyệt để trò chuyện bằng giọng nói.';
+      } else {
+        hala.notice = 'Chưa mở được micro song ngữ, đang dùng micro tiêu chuẩn.';
+      }
+      renderHalaTutor();
+    };
+
+    const cancelOnly = () => {
+      if (done) return;
+      done = true;
+      try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch (_) {}
+      cleanup();
+    };
+
+    const stopAndSubmit = (isCancel = false) => {
+      if (done) return;
+      if (isCancel) return cancelOnly();
+      manualSubmit = true;
+      clearInterval(vadTimer); vadTimer = null;
+      try {
+        if (recorder && recorder.state !== 'inactive') recorder.stop();
+        else failAudio('no-speech');
+      } catch (_) {
+        failAudio('no-speech');
+      }
+    };
+
+    releaseMic = cancelOnly;
+    activeBilingualStop = stopAndSubmit;
+    ui.isListening = ui.speechListening = true;
+    hala.askingInVietnamese = false;
+    hala.phase = 'listening';
+    hala.liveInterim = '';
+    hala.notice = '';
+    renderHalaTutor();
+
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(s => {
+      if (done || !current()) {
+        try { s.getTracks().forEach(t => t.stop()); } catch (_) {}
+        return;
+      }
+      stream = s;
+      const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus']
+        .find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (_) { return false; } }) || '';
+      try {
+        recorder = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
+      } catch (_) {
+        recorder = new MediaRecorder(stream);
+      }
+      chunks = [];
+      recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      recorder.onerror = () => failAudio('aborted');
+      recorder.onstop = () => {
+        if (done) return;
+        done = true;
+        const elapsed = Date.now() - startedAt;
+        const rawType = (recorder && recorder.mimeType) || mimeType || 'audio/mp4';
+        cleanup();
+        if (!current()) return;
+        const blob = new Blob(chunks, { type: rawType });
+        if ((!hasSpoken && !(manualSubmit && elapsed >= 550)) || blob.size < 700) {
+          hala.phase = 'idle';
+          hala.noSpeechStreak++;
+          if (hala.handsFree && !document.hidden && hala.noSpeechStreak < 3) {
+            hala.notice = '';
+            renderHalaTutor();
+            scheduleListening(900);
+          } else {
+            hala.notice = 'Chưa nghe rõ giọng bạn — chạm micro và nói nhé.';
+            renderHalaTutor();
+          }
+          return;
+        }
+        hala.noSpeechStreak = 0;
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (!current()) return;
+          const resStr = String(reader.result || '');
+          const idx = resStr.indexOf(',');
+          const base64 = idx >= 0 ? resStr.slice(idx + 1) : '';
+          if (!base64 || base64.length < 200) return failAudio('no-speech');
+          const cleanMime = rawType.split(';')[0].trim() || 'audio/mp4';
+          sendHalaMessage('', 0.92, true, 'bilingual', { base64, mimeType: cleanMime });
+        };
+        reader.onerror = () => failAudio('aborted');
+        reader.readAsDataURL(blob);
+      };
+
+      // VAD + live 4-bar equalizer
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          audioCtx = new AC();
+          const src = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 512;
+          src.connect(analyser);
+          const buf = new Uint8Array(analyser.fftSize);
+          startMeter('mic');
+          vadTimer = setInterval(() => {
+            if (done || !current()) return;
+            analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) {
+              const v = (buf[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            const now = Date.now();
+            if (now - startedAt < 280) {
+              noiseFloor = Math.min(0.05, noiseFloor * 0.6 + rms * 0.4);
+            }
+            const threshold = Math.max(0.022, noiseFloor * 2.4);
+            if (rms > threshold) {
+              if (!hasSpoken) {
+                hasSpoken = true;
+                speechStart = now;
+                document.querySelectorAll('[data-live-interim]').forEach(el => {
+                  el.textContent = isZh ? 'Đang nghe bạn nói (Trung + Việt)…' : 'Đang nghe bạn nói (Anh + Việt)…';
+                });
+              }
+              lastLoudAt = now;
+            }
+            if (hasSpoken && now - lastLoudAt >= 1350 && now - speechStart >= 420) {
+              stopAndSubmit(false);
+            } else if (!hasSpoken && now - startedAt >= 6800) {
+              stopAndSubmit(false);
+            } else if (now - startedAt >= 18000) {
+              stopAndSubmit(false);
+            }
+          }, 80);
+        }
+      } catch (_) {
+        // Fallback timer if AudioContext unavailable
+        vadTimer = setTimeout(() => stopAndSubmit(false), 7500);
+      }
+
+      startedAt = Date.now();
+      lastLoudAt = startedAt;
+      recorder.start(250);
+    }).catch(err => {
+      if (done) return;
+      const name = (err && err.name) || '';
+      if (/NotAllowed|Permission|Security/i.test(name)) {
+        failAudio('not-allowed');
+      } else {
+        // Gracefully fall back to standard SpeechRecognition
+        done = true;
+        cleanup();
+        hala.bilingualMic = false;
+        startHalaMic(false, automatic, false);
+      }
+    });
+  }
+
   // ==================== MIC CAPTURE WITH LIVE TRANSCRIPT & CONFIDENCE ====================
   function startHalaMic(isRetryMode, automatic = false, viInput = false) {
     if (hala.showReport || document.hidden || state.mainNav !== 'tutor') return;
+    if (activeBilingualStop) {
+      activeBilingualStop(false);
+      return;
+    }
     if (!viInput && hala.phase === 'listening' && ui.activeRecognition) {
       try { ui.activeRecognition.stop(); } catch (_) { releaseMic?.(); hala.phase = 'idle'; renderHalaTutor(); }
+      return;
+    }
+    if (canUseBilingualMic(isRetryMode, viInput)) {
+      startBilingualAudioMic(automatic);
       return;
     }
     stopTutorMedia(true);
@@ -1859,9 +2075,10 @@
     return fixed;
   }
 
-  async function sendHalaMessage(text, speechConfidence, spokenByMic = false, source = 'input') {
-    const clean = fixVietnameseNameMishear(String(text || '').trim(), getLang() === 'zh');
-    if (!clean || ui.aiLoading || hala.showReport || state.mainNav !== "tutor") return;
+  async function sendHalaMessage(text, speechConfidence, spokenByMic = false, source = 'input', audioPayload = null) {
+    const hasAudio = Boolean(audioPayload && audioPayload.base64);
+    const clean = hasAudio ? '🎤 Đang nghe song ngữ…' : fixVietnameseNameMishear(String(text || '').trim(), getLang() === 'zh');
+    if ((!hasAudio && !clean) || ui.aiLoading || hala.showReport || state.mainNav !== "tutor") return;
 
     stopTutorMedia(true);
     const isZh = getLang() === 'zh';
@@ -1871,7 +2088,9 @@
     const request = new AbortController();
     pendingChat = request;
     const active = () => pendingChat === request && !request.signal.aborted && state.mainNav === 'tutor' && !hala.showReport;
-    const offlineEval = analyzeUserUtteranceOffline(clean, isZh, speechConfidence);
+    const offlineEval = hasAudio
+      ? { correction: '', betterWay: '', betterPinyin: '', tip: '', viCoachVoice: '', scores: { grammar: 85, natural: 85, clarity: 90 } }
+      : analyzeUserUtteranceOffline(clean, isZh, speechConfidence);
     const userMsgIdx = ui.aiMessages.length;
     ui.aiMessages.push({
       id: 'u_' + Date.now(),
@@ -1887,7 +2106,7 @@
     });
 
     hala.callTurns.push(ui.aiMessages[userMsgIdx]);
-    applyCompletedMissions(detectMissionsLocal(clean, sc), sc);
+    if (!hasAudio) applyCompletedMissions(detectMissionsLocal(clean, sc), sc);
     ui.aiInput = '';
     ui.aiLoading = true;
     hala.phase = 'thinking';
@@ -1979,19 +2198,43 @@
     const lang = isZh ? 'zh' : 'en';
     const allowAi = state.settings?.allowAi !== false;
     const remote = allowAi && /^https?:$/.test(location.protocol) && navigator.onLine !== false;
-    const history = ui.aiMessages.slice(-8).map(m => ({ role: m.role, text: (m.text || m.en || '').slice(0, 400) }));
+    const historySlice = hasAudio ? ui.aiMessages.slice(0, userMsgIdx).slice(-8) : ui.aiMessages.slice(-8);
+    const history = historySlice.map(m => ({ role: m.role, text: (m.text || m.en || '').slice(0, 400) }));
     const missions = (sc.missions || []).map(m => m.label);
     const learnerName = getLearnerGivenName();
-    const params = { mode: 'hala', lang, topicTitle: sc.title, personaId: hala.personaId, missions, history, viVoiceCoach: hala.viVoiceCoach, ...(learnerName ? { learnerName } : {}) };
+    const params = {
+      mode: 'hala', lang, topicTitle: sc.title, personaId: hala.personaId, missions, history,
+      viVoiceCoach: hala.viVoiceCoach,
+      ...(learnerName ? { learnerName } : {}),
+      ...(hasAudio ? { audioBase64: audioPayload.base64, audioMime: audioPayload.mimeType } : {})
+    };
     let reason = !allowAi ? 'Bạn đã tắt AI' : !remote ? 'Không có kết nối' : '';
     if (remote) {
       try {
         const data = await fetchTutor('/api/chat', {
           signal: request.signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params)
-        }, 8500);
+        }, hasAudio ? 14500 : 8500);
         if (!active()) return;
+        if (hasAudio && (data?.noSpeech || !String(data?.transcript || '').trim())) {
+          pendingChat = null;
+          ui.aiMessages.splice(userMsgIdx, 1);
+          hala.callTurns.pop();
+          ui.aiLoading = false;
+          hala.phase = 'idle';
+          hala.notice = 'Chưa nghe rõ giọng bạn, bạn nói lại nhé.';
+          renderHalaTutor();
+          if (hala.handsFree) scheduleListening(950);
+          return;
+        }
         if (!validReply(data, lang, params.viVoiceCoach)) throw Error('INVALID_REPLY');
+        if (hasAudio && data.transcript) {
+          const tr = String(data.transcript).trim();
+          const uMsg = ui.aiMessages[userMsgIdx];
+          if (uMsg) { uMsg.text = tr; uMsg.en = tr; }
+          hala.liveInterim = tr;
+          applyCompletedMissions(detectMissionsLocal(tr, sc), sc);
+        }
         serverAiEnabled = true;
         hala.connection = '';
         finishWithReply(data, isZh ? 'Cô Tiểu Mỹ (+10 XP)' : 'Cô Sarah (+10 XP)');
@@ -2000,6 +2243,17 @@
         if (!active()) return;
         reason = chatReason(error);
         if (error.message === 'NO_KEY') serverAiEnabled = false;
+        if (hasAudio) {
+          pendingChat = null;
+          ui.aiMessages.splice(userMsgIdx, 1);
+          hala.callTurns.pop();
+          ui.aiLoading = false;
+          hala.phase = 'idle';
+          hala.connection = reason;
+          hala.notice = 'Chưa gửi được đoạn nói — bạn chạm micro nói lại nhé.';
+          renderHalaTutor();
+          return;
+        }
         hala.connection = reason;
         renderHalaTutor();
       }
@@ -2595,6 +2849,7 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
     get('[data-hala="toggle-overlay-menu"]').setAttribute('aria-expanded', String(hala.overlayMenuOpen));
     menu.hidden = !hala.overlayMenuOpen;
     if (hala.overlayMenuOpen) setCallList(menu, `
+      ${!coach ? `<button type="button" data-hala="toggle-bilingual-mic" aria-pressed="${!!hala.bilingualMic}">Nghe song ngữ (${isZh ? 'Trung+Việt' : 'Anh+Việt'}) · ${hala.bilingualMic ? 'Bật' : 'Tắt'}</button>` : ''}
       ${!coach ? '<button type="button" data-hala="ask-vi">Hỏi bằng tiếng Việt · 1 lượt</button>' : ''}
       <button type="button" data-hala="voice-interrupt"  aria-pressed="${!!hala.voiceInterrupt}">Ngắt bằng giọng · ${hala.voiceInterrupt ? 'Bật' : 'Tắt'}<small class="block">Dùng tai nghe và cho phép mic</small></button>
       <button type="button" data-hala="toggle-vi-coach-overlay">Góp ý tiếng Việt · ${hala.viVoiceCoach ? 'Bật' : 'Tắt'}</button>
@@ -2624,8 +2879,11 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
       renderQuickHints(lastAi, isZh);
     setCallList(get('[data-call-options]'), actions);
     get('.hr-turn-card').classList.toggle('is-live', listening);
+    const listenPrompt = hala.askingInVietnamese
+      ? 'Bạn hỏi bằng tiếng Việt nhé…'
+      : (hala.bilingualMic && !coach ? (isZh ? 'Nói Trung hay Việt đều được…' : 'Nói Anh hay Việt đều được…') : 'Đến lượt bạn nói…');
     setCallText(get('[data-live-interim]'), speaking ? (hala.voiceInterrupt ? 'Chạm hoặc nói để ngắt lời' : 'Chạm để ngắt lời') :
-      thinking ? 'Cô đang nghĩ…' : listening ? (hala.liveInterim ? `“${hala.liveInterim}”` : hala.askingInVietnamese ? 'Bạn hỏi bằng tiếng Việt nhé…' : 'Đến lượt bạn nói…') : 'Chạm để nói');
+      thinking ? 'Cô đang nghe & trả lời…' : listening ? (hala.liveInterim ? `“${hala.liveInterim}”` : listenPrompt) : 'Chạm để nói');
     root.querySelectorAll('.hr-persona-btn').forEach(btn => {
       const selected = btn.dataset.val === hala.personaId;
       btn.classList.toggle('is-active', selected);
@@ -3081,6 +3339,15 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
     if (act === 'retry-audio') {
       const blocked = hala.blockedPlayback;
       if (blocked) speakHalaSequence(blocked.segments, blocked.triggerAutoListen);
+      return;
+    }
+    if (act === 'toggle-bilingual-mic') {
+      hala.bilingualMic = !hala.bilingualMic;
+      hala.overlayMenuOpen = false;
+      hala.notice = hala.bilingualMic
+        ? (isZh ? 'Đã bật nghe song ngữ Trung + Việt!' : 'Đã bật nghe song ngữ Anh + Việt!')
+        : 'Đã chuyển về micro tiêu chuẩn.';
+      renderHalaTutor();
       return;
     }
     if (act === 'ask-vi') {
