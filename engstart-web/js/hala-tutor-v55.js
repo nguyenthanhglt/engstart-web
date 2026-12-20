@@ -1543,7 +1543,52 @@
     }
   }
 
-  // ==================== BILINGUAL AUDIO MIC (MEDIA RECORDER -> GEMINI MULTIMODAL) ====================
+  // ==================== BILINGUAL AUDIO MIC (MEDIA RECORDER -> 16KHZ WAV -> GEMINI MULTIMODAL) ====================
+  async function blobToWav16kBase64(blob) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !blob) return null;
+    const ctx = new AC();
+    try {
+      const arr = await blob.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arr);
+      const targetRate = 16000;
+      const ratio = decoded.sampleRate / targetRate;
+      const outLen = Math.max(1, Math.floor(decoded.length / ratio));
+      const ch0 = decoded.getChannelData(0);
+      const wavBuf = new ArrayBuffer(44 + outLen * 2);
+      const view = new DataView(wavBuf);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + outLen * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, targetRate, true);
+      view.setUint32(28, targetRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, outLen * 2, true);
+      let offset = 44;
+      for (let i = 0; i < outLen; i++) {
+        const s = Math.max(-1, Math.min(1, ch0[Math.min(ch0.length - 1, Math.floor(i * ratio))]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        offset += 2;
+      }
+      const bytes = new Uint8Array(wavBuf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 8192) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+      }
+      return { base64: btoa(bin), mimeType: 'audio/wav' };
+    } catch (_) {
+      return null;
+    } finally {
+      try { ctx.close(); } catch (_) {}
+    }
+  }
   let activeBilingualStop = null;
   function canUseBilingualMic(isRetryMode, viInput) {
     return !isRetryMode && !viInput && hala.mode !== 'coach' && hala.bilingualMic &&
@@ -1669,18 +1714,26 @@
           return;
         }
         hala.noSpeechStreak = 0;
-        const reader = new FileReader();
-        reader.onloadend = () => {
+        blobToWav16kBase64(blob).then(wavPayload => {
           if (!current()) return;
-          const resStr = String(reader.result || '');
-          const idx = resStr.indexOf(',');
-          const base64 = idx >= 0 ? resStr.slice(idx + 1) : '';
-          if (!base64 || base64.length < 200) return failAudio('no-speech');
-          const cleanMime = rawType.split(';')[0].trim() || 'audio/mp4';
-          sendHalaMessage('', 0.92, true, 'bilingual', { base64, mimeType: cleanMime });
-        };
-        reader.onerror = () => failAudio('aborted');
-        reader.readAsDataURL(blob);
+          if (wavPayload && wavPayload.base64 && wavPayload.base64.length >= 200) {
+            sendHalaMessage('', 0.92, true, 'bilingual', wavPayload);
+            return;
+          }
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            if (!current()) return;
+            const resStr = String(reader.result || '');
+            const idx = resStr.indexOf(',');
+            const base64 = idx >= 0 ? resStr.slice(idx + 1) : '';
+            if (!base64 || base64.length < 200) return failAudio('no-speech');
+            const rawBase = rawType.split(';')[0].trim().toLowerCase();
+            const cleanMime = (rawBase === 'audio/mp4' || rawBase === 'audio/x-m4a') ? 'audio/m4a' : (rawBase || 'audio/m4a');
+            sendHalaMessage('', 0.92, true, 'bilingual', { base64, mimeType: cleanMime });
+          };
+          reader.onerror = () => failAudio('aborted');
+          reader.readAsDataURL(blob);
+        });
       };
 
       // VAD + live 4-bar equalizer

@@ -81,8 +81,8 @@ async function callGeminiSmart(prompt, apiKey, opts = {}) {
   const names = hasAudio
     ? [
         /^[a-zA-Z0-9._-]+$/.test(configured) && configured,
-        'gemini-2.5-flash', 'gemini-2.5-flash-lite',
-        ...(cachedModels?.list || []).filter(n => /2\.5-flash/i.test(n))
+        'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.1-flash-lite',
+        ...(cachedModels?.list || []).filter(n => /flash(-lite)?$/i.test(n))
       ]
     : [
         /^[a-zA-Z0-9._-]+$/.test(configured) && configured,
@@ -101,7 +101,7 @@ async function callGeminiSmart(prompt, apiKey, opts = {}) {
       temperature: opts.temperature ?? 0.78,
       responseMimeType: 'application/json'
     };
-    if (model === 'gemini-2.5-flash-lite') generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    if (/^gemini-2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
     if (opts.live) generationConfig.maxOutputTokens = 1450;
     try {
       const userParts = [{ text: prompt }];
@@ -317,8 +317,9 @@ Keep keywords to 2-4 useful phrases. No markdown fences, ONLY raw JSON.`;
     const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
     const hasAudio = audioBase64.length >= 200;
     if (audioBase64.length > 2400000) return res.status(413).json({ error: 'Đoạn ghi âm hơi dài, bạn nói ngắn gọn hơn nhé.' });
-    const rawMime = String(body.audioMime || 'audio/mp4').split(';')[0].trim().toLowerCase();
-    const audioMime = /^audio\/(mp4|webm|ogg|wav|mpeg|aac|x-m4a)$/.test(rawMime) ? (rawMime === 'audio/x-m4a' ? 'audio/mp4' : rawMime) : 'audio/mp4';
+    const rawMime = String(body.audioMime || 'audio/wav').split(';')[0].trim().toLowerCase();
+    const mimeMap = { 'audio/mp4': 'audio/m4a', 'audio/x-m4a': 'audio/m4a', 'audio/m4a': 'audio/m4a', 'audio/wav': 'audio/wav', 'audio/webm': 'audio/webm', 'audio/ogg': 'audio/ogg', 'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mp3', 'audio/aac': 'audio/aac' };
+    const audioMime = mimeMap[rawMime] || 'audio/m4a';
 
     const last = history.filter(m => m.role === 'student').at(-1);
     if (!hasAudio && !last) return res.status(400).json({ error: 'Chưa có câu nói của bạn.' });
