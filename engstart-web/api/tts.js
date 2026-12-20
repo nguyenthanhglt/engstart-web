@@ -1,4 +1,4 @@
-// Vercel Serverless Function v70: /api/tts
+// Vercel Serverless Function v73: /api/tts
 // - mode=ipa / ipa-word / word: Giữ nguyên tuyệt đối chuẩn IPA & từ điển UK/US
 // - mode=hala: Giọng gọi thoại tự nhiên (Gemini TTS có cooldown chống đơ + không đọc nhầm prompt + Google TTS nối chunk mượt không cắt cụt ở 200 ký tự)
 
@@ -185,25 +185,17 @@ async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
   const isUk = /gb|uk/i.test(lang);
   const voiceName = pickGeminiHalaVoice(lang, pKey);
 
-  // IMPORTANT: Never prepend prose instructions directly before user text (Gemini TTS may speak them aloud!).
-  // Use strict systemInstruction + clean transcript text only.
-  const toneDesc = pKey === 'drama'
-    ? 'lively, cheerful, high-energy, upbeat, expressive warm friend with animated intonation'
+  // Official Gemini 2.5 Flash Preview TTS format: NO systemInstruction (causes 400/500 on TTS models).
+  // Put a short English style directive before a colon directly in contents[0].parts[0].text.
+  const styleCue = pKey === 'drama'
+    ? 'Say cheerfully, enthusiastically, and expressively like a fun best friend'
     : (pKey === 'gentle'
-        ? 'gentle, warm, soft, unhurried, calm and patient tutor with soothing clear pacing'
-        : 'sharp-witted, playful, cheeky, lightly teasing close friend with crisp lively intonation');
-  const langLabel = isZh
-    ? (/tw/i.test(lang) ? 'Taiwan Mandarin Chinese' : 'Standard Mandarin Chinese')
-    : (isVi ? 'natural Vietnamese' : `${isUk ? 'British' : 'American'} English`);
+        ? 'Say warmly, gently, softly, and calmly like a patient tutor'
+        : 'Say playfully, cheekily, and expressively with light teasing intonation');
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
   const payload = JSON.stringify({
-    systemInstruction: {
-      parts: [{
-        text: `You are a native TTS voice actor speaking ${langLabel} as a ${toneDesc}. Speak ONLY the exact user text naturally and expressively. Never add extra words, never read instructions.`
-      }]
-    },
-    contents: [{ parts: [{ text: trimmed }] }],
+    contents: [{ parts: [{ text: `${styleCue}: ${trimmed}` }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
