@@ -1829,17 +1829,31 @@
     const given = getLearnerGivenName();
     if (!given) return text;
     const asciiGiven = given.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-    const aliases = new Set([asciiGiven]);
+    const strictAliases = new Set([asciiGiven]);
+    const contextAliases = new Set();
     if (asciiGiven === 'thanh') {
-      ['tan', 'ten', 'than', 'tang', 'tahn', 'ton', 'tann', 'thang', 'tarn', 'dan', 'tam'].forEach(a => aliases.add(a));
+      ['tan', 'than', 'tang', 'tahn', 'ton', 'tann', 'thang', 'tarn', 'dan', 'tam', 'don', 'dawn', 'tong', 'tung', 'thong', 'tanned'].forEach(a => strictAliases.add(a));
+      ['done', 'ten', 'then', 'down', 'time', 'town', 'turn', 'thin', 'tin', 'den', 'tongue', 'dumb', 'dung'].forEach(a => contextAliases.add(a));
     }
-    const aliasPattern = Array.from(aliases).map(a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-    if (!aliasPattern) return text;
-    const introRe = new RegExp(`\\b(i['’]?m|i am|my name['’]?s|my name is|call me|this is)\\s+(${aliasPattern})\\b`, 'gi');
-    let fixed = text.replace(introRe, (_, prefix) => `${prefix} ${given}`);
+    const escRe = a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const strictPattern = Array.from(strictAliases).map(escRe).join('|');
+    const allPattern = Array.from(new Set([...strictAliases, ...contextAliases])).map(escRe).join('|');
+    if (!strictPattern) return text;
+
     const lastAi = ui.aiMessages && ui.aiMessages.filter(m => m.role === 'ai').at(-1);
-    const askedName = lastAi && /\b(your name|call you|who are you)\b/i.test(String(lastAi.en || lastAi.text || ''));
-    if (askedName && new RegExp(`^(${aliasPattern})[.!?]?$`, 'i').test(fixed.trim())) {
+    const lastAiText = String((lastAi && (lastAi.en || lastAi.text)) || hala.liveSpeechText || '');
+    const askedName = /\b(your name|call you|who are you|introduce yourself|name is)\b/i.test(lastAiText);
+
+    let fixed = text.replace(
+      new RegExp(`\\b(my name['’]?s|my name is|call me|this is)\\s+(${allPattern})\\b`, 'gi'),
+      (_, prefix) => `${prefix} ${given}`
+    );
+    const iamPattern = askedName ? allPattern : strictPattern;
+    fixed = fixed.replace(
+      new RegExp(`\\b(i['’]?m|i am)\\s+(${iamPattern})\\b`, 'gi'),
+      (_, prefix) => `${prefix} ${given}`
+    );
+    if (askedName && new RegExp(`^(${allPattern})[.!?]?$`, 'i').test(fixed.trim())) {
       fixed = given;
     }
     return fixed;
