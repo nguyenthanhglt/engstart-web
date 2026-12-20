@@ -763,6 +763,12 @@
         const code = detail?.code || (/GEMINI_API_KEY/i.test(detail?.error) ? 'NO_KEY' : 'HTTP ' + response.status);
         throw Error(code);
       }
+      if (kind === 'audio') {
+        const blob = await response.blob();
+        const provider = String(response.headers.get('X-TTS-Provider') || '').toLowerCase();
+        const voice = String(response.headers.get('X-TTS-Voice') || '');
+        return { blob, provider, voice };
+      }
       return await response[kind]();
     } finally {
       clearTimeout(timer);
@@ -798,11 +804,13 @@
     request.promise = fetchTutor('/api/tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       signal: request.signal, body: JSON.stringify({ mode: 'hala', lang, persona, text })
-    }, 9400, 'blob').then(blob => {
-      if (request.signal.aborted || blob.size < 100 || !/^audio\//i.test(blob.type)) return null;
+    }, 12500, 'audio').then(res => {
+      const blob = res && res.blob;
+      if (request.signal.aborted || !blob || blob.size < 100 || !/^audio\//i.test(blob.type)) return null;
+      const item = { blob, provider: res.provider || 'gemini', voice: res.voice || '' };
       if (halaBlobCache.size >= 16) halaBlobCache.delete(halaBlobCache.keys().next().value);
-      halaBlobCache.set(key, blob);
-      return blob;
+      halaBlobCache.set(key, item);
+      return item;
     }).catch(() => null).finally(() => {
       if (pendingAudio.get(key) === request) pendingAudio.delete(key);
     });
@@ -823,8 +831,14 @@
 
   // Each backend owns its timer and teardown. Events and rejected play() promises
   // may arrive in either order, including after a tap has started a different turn.
-  function playTutorSegment(seg, blob, token, onStart, onDone) {
-    const rate = Math.max(0.7, Math.min(1.25, seg.rate || (seg.lang === 'vi' ? 1.04 : hala.rate)));
+  const FALLBACK_PERSONA_RATES = { sarcastic: 1.05, drama: 1.08, gentle: 0.94 };
+
+  function playTutorSegment(seg, audioItem, token, onStart, onDone) {
+    const blob = audioItem && audioItem.blob ? audioItem.blob : (audioItem instanceof Blob ? audioItem : null);
+    const provider = (audioItem && audioItem.provider) ? audioItem.provider : (blob ? 'gemini' : 'speech');
+    const fallbackRate = FALLBACK_PERSONA_RATES[hala.personaId] || 1.0;
+    const rate = Math.max(0.7, Math.min(1.25, seg.rate || (provider === 'google' ? fallbackRate : (seg.lang === 'vi' ? 1.04 : hala.rate))));
+    const synthRate = Math.max(0.7, Math.min(1.25, seg.rate || fallbackRate));
     const maxDuration = Math.min(110000, 7000 + seg.text.length * (seg.lang === 'zh' ? 600 : 240) / rate);
     const outputs = [];
     if (blob) outputs.push(throughElement, throughContext);
@@ -883,6 +897,7 @@
       a.playbackRate = rate;
       a.onplaying = () => {
         if (token !== halaSeqToken) return;
+        hala.ttsProvider = provider;
         start();
         startMeter('element', a);
       };
@@ -903,6 +918,7 @@
         node.connect(ctx.destination);
         startMeter('buffer', node);
         node.onended = () => finish(true);
+        hala.ttsProvider = provider;
         node.start();
         start();
       }).catch(() => finish(false));
@@ -913,12 +929,15 @@
       const synth = window.speechSynthesis;
       const u = new SpeechSynthesisUtterance(seg.text);
       u.lang = seg.lang === 'vi' ? 'vi-VN' : resolveTtsLangCode(seg.lang);
-      u.rate = rate;
+      u.rate = synthRate;
       const voices = synth.getVoices().filter(v => v.lang?.toLowerCase().startsWith(seg.lang));
       const voice = voices.find(v => v.lang.replace('_', '-').toLowerCase() === u.lang.toLowerCase()) || voices[0];
       if (voice) u.voice = voice;
       own(() => { u.onend = u.onerror = u.onstart = null; synth.cancel(); });
-      u.onstart = start;
+      u.onstart = () => {
+        hala.ttsProvider = 'google';
+        start();
+      };
       u.onend = () => finish(true);
       u.onerror = () => finish(false);
       synth.speak(u);
@@ -1217,6 +1236,7 @@
     hala.askingInVietnamese = false;
     hala.liveInterim = hala.liveSpeechText = '';
     hala.notice = '';
+    hala.ttsProvider = '';
     hala.blockedPlayback = null;
     if (clearOverlays) {
       hala.handsFree = hala.focusOverlay = hala.showReport = hala.voiceInterrupt = false;
@@ -1300,6 +1320,8 @@
         hala.liveSpeechText = seg.text;
         hala.liveSpeechLang = seg.lang;
         updateLiveRibbonDom();
+        const alertsEl = document.querySelector('#hala-portal [data-call-alerts]');
+        if (alertsEl) setCallList(alertsEl, renderCallNotice());
       }, ok => {
         if (token !== halaSeqToken) return;
         if (!ok) {
@@ -2573,8 +2595,10 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
       : navigator.onLine === false ? 'Mất kết nối · Luyện ngoại tuyến'
       : typeof serverAiEnabled !== 'undefined' && serverAiEnabled === false && /^https?:$/.test(location.protocol)
         ? chatReason(Error('NO_KEY')) : '');
-    const status = hala.mode !== 'coach' && reason
-      ? `<div class="nt-connection" role="status">${esc(reason)}</div>` : '';
+    const fallbackVoiceNote = !reason && hala.ttsProvider === 'google'
+      ? '<div class="nt-connection" role="status" style="opacity:.78;font-size:11px">Đang dùng giọng dự phòng</div>' : '';
+    const status = (hala.mode !== 'coach' && reason
+      ? `<div class="nt-connection" role="status">${esc(reason)}</div>` : '') + fallbackVoiceNote;
     if (!hala.notice) return status;
     return status + `<div class="nt-call-notice" role="status">${esc(hala.notice)}
       ${hala.blockedPlayback ? '<button type="button" data-hala="retry-audio">Nghe lại</button>' : ''}
