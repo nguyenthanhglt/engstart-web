@@ -1608,12 +1608,17 @@
     const token = ++halaSeqToken;
     const current = () => token === halaSeqToken && state.mainNav === 'tutor' && !hala.showReport && !document.hidden;
 
-    let stream = null, recorder = null, audioCtx = null, vadTimer = null, done = false;
+    let stream = null, recorder = null, audioCtx = null, vadTimer = null, shadowRec = null, done = false;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     let chunks = [], hasSpoken = false, speechStart = 0, startedAt = Date.now(), lastLoudAt = Date.now(), noiseFloor = 0.015;
     let manualSubmit = false;
 
     const cleanup = () => {
       clearInterval(vadTimer); vadTimer = null;
+      if (shadowRec) {
+        try { shadowRec.onresult = shadowRec.onerror = shadowRec.onend = null; shadowRec.abort(); } catch (_) {}
+        shadowRec = null;
+      }
       activeBilingualStop = null;
       if (releaseMic === cancelOnly) releaseMic = null;
       ui.isListening = ui.speechListening = false;
@@ -1765,9 +1770,11 @@
               if (!hasSpoken) {
                 hasSpoken = true;
                 speechStart = now;
-                document.querySelectorAll('[data-live-interim]').forEach(el => {
-                  el.textContent = isZh ? 'Đang nghe bạn nói (Trung + Việt)…' : 'Đang nghe bạn nói (Anh + Việt)…';
-                });
+                if (!hala.liveInterim) {
+                  document.querySelectorAll('[data-live-interim]').forEach(el => {
+                    el.textContent = isZh ? 'Đang nghe bạn nói (Trung + Việt)…' : 'Đang nghe bạn nói (Anh + Việt)…';
+                  });
+                }
               }
               lastLoudAt = now;
             }
@@ -1788,6 +1795,28 @@
       startedAt = Date.now();
       lastLoudAt = startedAt;
       recorder.start(250);
+      // Parallel live caption preview on non-iOS browsers (iOS AVAudioSession only allows one active mic client)
+      if (!isIOS) {
+        const Ctor = typeof getSpeechRecognitionCtor === 'function' ? getSpeechRecognitionCtor() :
+          (window.SpeechRecognition || window.webkitSpeechRecognition);
+        if (Ctor) {
+          try {
+            shadowRec = new Ctor();
+            shadowRec.lang = resolveTtsLangCode(getLang());
+            shadowRec.interimResults = true;
+            shadowRec.continuous = true;
+            shadowRec.onresult = ev => {
+              if (done || !current()) return;
+              const preview = Array.from(ev.results || []).map(r => r[0]?.transcript?.trim() || '').join(isZh ? '' : ' ').trim();
+              if (!preview) return;
+              hala.liveInterim = preview;
+              document.querySelectorAll('[data-live-interim]').forEach(el => { el.textContent = `“${preview}”`; });
+            };
+            shadowRec.onerror = () => {};
+            shadowRec.start();
+          } catch (_) { shadowRec = null; }
+        }
+      }
     }).catch(err => {
       if (done) return;
       const name = (err && err.name) || '';
@@ -2922,7 +2951,8 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
         <div class="hr-word-mini-row">${att.tokens.filter(t => t.status !== 'punct').map(t =>
           `<button type="button" data-hala="speak-slow" data-val="${esc(t.display.replace(/[.,!?。！？，]/g,''))}" class="hr-word-mini is-${t.status}">${esc(t.display)}</button>`
         ).join('')}</div>` :
-        `<button type="button" data-hala="speak-slow" data-val="${esc(example)}" aria-label="Nghe chậm ${esc(example)}">▶ <strong>${lastUser.correction ? 'Thử nói' : 'Tự nhiên hơn'}</strong> · ${esc(example)}</button>
+        `${lastUser?.text ? `<div style="font-size:12px;opacity:.82;margin-bottom:4px">🎙️ Bạn nói: <em>“${esc(lastUser.text)}”</em></div>` : ''}
+         <button type="button" data-hala="speak-slow" data-val="${esc(example)}" aria-label="Nghe chậm ${esc(example)}">▶ <strong>${lastUser.correction ? 'Thử nói' : 'Tự nhiên hơn'}</strong> · ${esc(example)}</button>
          <div>${esc(lastUser.viCoachVoice || lastUser.tip)}</div>`);
     }
     get('.nt-caption-stack').hidden = !hala.overlayShowSub;
@@ -2935,8 +2965,12 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
     const listenPrompt = hala.askingInVietnamese
       ? 'Bạn hỏi bằng tiếng Việt nhé…'
       : (hala.bilingualMic && !coach ? (isZh ? 'Nói Trung hay Việt đều được…' : 'Nói Anh hay Việt đều được…') : 'Đến lượt bạn nói…');
-    setCallText(get('[data-live-interim]'), speaking ? (hala.voiceInterrupt ? 'Chạm hoặc nói để ngắt lời' : 'Chạm để ngắt lời') :
-      thinking ? 'Cô đang nghe & trả lời…' : listening ? (hala.liveInterim ? `“${hala.liveInterim}”` : listenPrompt) : 'Chạm để nói');
+    const spokenPreview = lastUser && lastUser.text && !lastUser.text.startsWith('🎤') ? lastUser.text : '';
+    const speakingLabel = spokenPreview
+      ? `“${spokenPreview.length > 48 ? spokenPreview.slice(0, 47) + '…' : spokenPreview}” · Chạm để ngắt`
+      : (hala.voiceInterrupt ? 'Chạm hoặc nói để ngắt lời' : 'Chạm để ngắt lời');
+    setCallText(get('[data-live-interim]'), speaking ? speakingLabel :
+      thinking ? (hala.liveInterim ? `“${hala.liveInterim}”` : 'Cô đang nghe & trả lời…') : listening ? (hala.liveInterim ? `“${hala.liveInterim}”` : listenPrompt) : 'Chạm để nói');
     root.querySelectorAll('.hr-persona-btn').forEach(btn => {
       const selected = btn.dataset.val === hala.personaId;
       btn.classList.toggle('is-active', selected);
