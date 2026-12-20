@@ -1,4 +1,6 @@
-// Vercel Serverless Function v73: /api/tts
+const crypto = require('crypto');
+const tls = require('tls');
+// Vercel Serverless Function v75: /api/tts
 // - mode=ipa / ipa-word / word: Giữ nguyên tuyệt đối chuẩn IPA & từ điển UK/US
 // - mode=hala: Giọng gọi thoại tự nhiên (Gemini TTS có cooldown chống đơ + không đọc nhầm prompt + Google TTS nối chunk mượt không cắt cụt ở 200 ký tự)
 
@@ -152,6 +154,411 @@ function pcmToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSamp
   header.write('data', 36);
   header.writeUInt32LE(dataSize, 40);
   return Buffer.concat([header, pcmBuf]);
+}
+
+
+function escapeXml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+const HALA_AZURE_VOICES = {
+  'en-US': {
+    sarcastic: { voice: 'en-US-AriaNeural', style: 'chat', rate: '+4%', pitch: '+3%' },
+    drama: { voice: 'en-US-JennyNeural', style: 'cheerful', rate: '+6%', pitch: '+5%' },
+    gentle: { voice: 'en-US-AvaMultilingualNeural', style: '', rate: '-6%', pitch: '-1%' }
+  },
+  'en-GB': {
+    sarcastic: { voice: 'en-GB-SoniaNeural', style: 'cheerful', rate: '+3%', pitch: '+2%' },
+    drama: { voice: 'en-GB-LibbyNeural', style: '', rate: '+6%', pitch: '+4%' },
+    gentle: { voice: 'en-GB-MaisieNeural', style: '', rate: '-5%', pitch: '-1%' }
+  },
+  'zh-CN': {
+    sarcastic: { voice: 'zh-CN-XiaoyiNeural', style: 'chat', rate: '+4%', pitch: '+3%' },
+    drama: { voice: 'zh-CN-XiaoxiaoNeural', style: 'cheerful', rate: '+6%', pitch: '+4%' },
+    gentle: { voice: 'zh-CN-XiaomengNeural', style: 'gentle', rate: '-6%', pitch: '-2%' }
+  },
+  'zh-TW': {
+    sarcastic: { voice: 'zh-TW-HsiaoChenNeural', style: '', rate: '+4%', pitch: '+3%' },
+    drama: { voice: 'zh-TW-HsiaoYuNeural', style: '', rate: '+6%', pitch: '+4%' },
+    gentle: { voice: 'zh-TW-YunJheNeural', style: '', rate: '-5%', pitch: '-2%' }
+  },
+  'vi': {
+    sarcastic: { voice: 'vi-VN-HoaiMyNeural', style: '', rate: '+6%', pitch: '+5%' },
+    drama: { voice: 'vi-VN-NamMinhNeural', style: '', rate: '+5%', pitch: '+3%' },
+    gentle: { voice: 'vi-VN-HoaiMyNeural', style: '', rate: '-6%', pitch: '-2%' }
+  }
+};
+
+function pickAzureHalaVoice(lang, personaId) {
+  const pKey = personaId === 'drama' ? 'drama' : (personaId === 'gentle' ? 'gentle' : 'sarcastic');
+  let bucket = 'en-US';
+  if (/^vi/i.test(lang)) bucket = 'vi';
+  else if (/^zh-tw/i.test(lang)) bucket = 'zh-TW';
+  else if (/^zh/i.test(lang)) bucket = 'zh-CN';
+  else if (/gb|uk/i.test(lang)) bucket = 'en-GB';
+  return { langTag: bucket === 'vi' ? 'vi-VN' : bucket, ...HALA_AZURE_VOICES[bucket][pKey] };
+}
+
+async function fetchAzureHalaTts(text, lang, personaId = 'sarcastic') {
+  const key = (process.env.AZURE_SPEECH_KEY || '').trim();
+  const region = (process.env.AZURE_SPEECH_REGION || '').trim();
+  if (!key || !region) return null;
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return null;
+
+  const pKey = personaId === 'drama' ? 'drama' : (personaId === 'gentle' ? 'gentle' : 'sarcastic');
+  const cfg = pickAzureHalaVoice(lang, pKey);
+  const cacheKey = `az|${cfg.langTag}|${pKey}|${trimmed}`;
+  const cached = HALA_TTS_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
+
+  const bodyText = cfg.style
+    ? `<mstts:express-as style="${cfg.style}"><prosody rate="${cfg.rate}" pitch="${cfg.pitch}">${escapeXml(trimmed)}</prosody></mstts:express-as>`
+    : `<prosody rate="${cfg.rate}" pitch="${cfg.pitch}">${escapeXml(trimmed)}</prosody>`;
+  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${cfg.langTag}"><voice name="${cfg.voice}">${bodyText}</voice></speak>`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5500);
+  try {
+    const r = await fetch(`https://${encodeURIComponent(region)}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Ocp-Apim-Subscription-Key': key,
+        'Content-Type': 'application/ssml+xml',
+        'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
+        'User-Agent': 'NguyenThanhAI-TTS/1.0'
+      },
+      body: ssml
+    });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 100) return null;
+    const audio = { buf, ct: 'audio/mpeg', provider: 'azure', voiceName: cfg.voice };
+    if (HALA_TTS_CACHE.size >= 60) {
+      const firstKey = HALA_TTS_CACHE.keys().next().value;
+      if (firstKey) HALA_TTS_CACHE.delete(firstKey);
+    }
+    HALA_TTS_CACHE.set(cacheKey, { audio, at: Date.now() });
+    return audio;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+const HALA_OPENAI_VOICES = {
+  sarcastic: { voice: 'coral', instructions: 'Speak like a witty, playful, cheeky close friend with crisp lively intonation and light teasing humor.' },
+  drama: { voice: 'nova', instructions: 'Speak cheerfully, energetically, and warmly like an enthusiastic best friend.' },
+  gentle: { voice: 'sage', instructions: 'Speak softly, warmly, calmly, and patiently like a kind encouraging tutor.' }
+};
+
+async function fetchOpenAiHalaTts(text, lang, personaId = 'sarcastic') {
+  const apiKey = (process.env.OPENAI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return null;
+
+  const pKey = personaId === 'drama' ? 'drama' : (personaId === 'gentle' ? 'gentle' : 'sarcastic');
+  const cfg = HALA_OPENAI_VOICES[pKey];
+  const cacheKey = `oai|${lang}|${pKey}|${trimmed}`;
+  const cached = HALA_TTS_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6500);
+  try {
+    const r = await fetch('https://api.openai.com/v1/audio/speech', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini-tts',
+        voice: cfg.voice,
+        input: trimmed,
+        instructions: cfg.instructions,
+        response_format: 'mp3'
+      })
+    });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 100) return null;
+    const audio = { buf, ct: 'audio/mpeg', provider: 'openai', voiceName: cfg.voice };
+    if (HALA_TTS_CACHE.size >= 60) {
+      const firstKey = HALA_TTS_CACHE.keys().next().value;
+      if (firstKey) HALA_TTS_CACHE.delete(firstKey);
+    }
+    HALA_TTS_CACHE.set(cacheKey, { audio, at: Date.now() });
+    return audio;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+
+const HALA_ELEVEN_VOICES = {
+  sarcastic: 'EXAVITQu4vr4xnSDxMaL', // Sarah — crisp, expressive
+  drama: 'cgSgspJ2msm6clMCkdW9',     // Jessica — playful, upbeat
+  gentle: 'FGY2WhTYpPnrIDTdsKH5'     // Laura — warm, calm
+};
+
+async function fetchElevenLabsHalaTts(text, lang, personaId = 'sarcastic') {
+  const apiKey = (process.env.ELEVENLABS_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return null;
+
+  const pKey = personaId === 'drama' ? 'drama' : (personaId === 'gentle' ? 'gentle' : 'sarcastic');
+  const voiceId = HALA_ELEVEN_VOICES[pKey];
+  const cacheKey = `el|${lang}|${pKey}|${trimmed}`;
+  const cached = HALA_TTS_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
+
+  const stability = pKey === 'drama' ? 0.35 : (pKey === 'gentle' ? 0.72 : 0.45);
+  const style = pKey === 'drama' ? 0.65 : (pKey === 'gentle' ? 0.18 : 0.52);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6500);
+  try {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_22050_32`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'xi-api-key': apiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        text: trimmed,
+        model_id: 'eleven_flash_v2_5',
+        voice_settings: { stability, similarity_boost: 0.75, style, use_speaker_boost: true }
+      })
+    });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 100) return null;
+    const audio = { buf, ct: 'audio/mpeg', provider: 'elevenlabs', voiceName: pKey };
+    if (HALA_TTS_CACHE.size >= 60) {
+      const firstKey = HALA_TTS_CACHE.keys().next().value;
+      if (firstKey) HALA_TTS_CACHE.delete(firstKey);
+    }
+    HALA_TTS_CACHE.set(cacheKey, { audio, at: Date.now() });
+    return audio;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+let edgeTtsCooldownUntil = 0;
+
+function generateEdgeSecMsGec() {
+  const TRUSTED = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+  const WINDOWS_EPOCH = 11644473600n;
+  const nowSec = BigInt(Math.floor(Date.now() / 1000));
+  let ticks = (nowSec + WINDOWS_EPOCH) * 10000000n;
+  ticks -= ticks % 3000000000n;
+  return crypto.createHash('sha256').update(`${ticks}${TRUSTED}`).digest('hex').toUpperCase();
+}
+
+function encodeWsTextFrame(text) {
+  const payload = Buffer.from(text, 'utf8');
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(6);
+    header[0] = 0x81;
+    header[1] = 0x80 | len;
+  } else if (len < 65536) {
+    header = Buffer.alloc(8);
+    header[0] = 0x81;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(14);
+    header[0] = 0x81;
+    header[1] = 0x80 | 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  const maskOffset = header.length - 4;
+  const mask = crypto.randomBytes(4);
+  mask.copy(header, maskOffset);
+  const masked = Buffer.alloc(len);
+  for (let i = 0; i < len; i++) masked[i] = payload[i] ^ mask[i & 3];
+  return Buffer.concat([header, masked]);
+}
+
+function fetchEdgeHalaTts(text, lang, personaId = 'sarcastic') {
+  if (Date.now() < edgeTtsCooldownUntil) return Promise.resolve(null);
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return Promise.resolve(null);
+
+  const pKey = personaId === 'drama' ? 'drama' : (personaId === 'gentle' ? 'gentle' : 'sarcastic');
+  const cfg = pickAzureHalaVoice(lang, pKey);
+  const cacheKey = `edge|${cfg.langTag}|${pKey}|${trimmed}`;
+  const cached = HALA_TTS_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < 3600 * 1000) return Promise.resolve(cached.audio);
+
+  const host = 'speech.platform.bing.com';
+  const reqId = crypto.randomUUID().replace(/-/g, '');
+  const gec = generateEdgeSecMsGec();
+  const path = `/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4&ConnectionId=${reqId}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=1-130.0.2849.68`;
+  const wsKey = crypto.randomBytes(16).toString('base64');
+
+  return new Promise(resolve => {
+    let done = false;
+    let upgraded = false;
+    let recvBuf = Buffer.alloc(0);
+    const audioChunks = [];
+    let sock = null;
+    const finish = result => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { if (sock) sock.destroy(); } catch {}
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      edgeTtsCooldownUntil = Date.now() + 30 * 1000;
+      finish(null);
+    }, 4500);
+
+    try {
+      sock = tls.connect({ host, port: 443, servername: host }, () => {
+        const handshake = [
+          `GET ${path} HTTP/1.1`,
+          `Host: ${host}`,
+          'Upgrade: websocket',
+          'Connection: Upgrade',
+          `Sec-WebSocket-Key: ${wsKey}`,
+          'Sec-WebSocket-Version: 13',
+          'Origin: chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+          'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0',
+          '',
+          ''
+        ].join('\r\n');
+        sock.write(handshake);
+      });
+
+      sock.on('error', () => {
+        edgeTtsCooldownUntil = Date.now() + 60 * 1000;
+        finish(null);
+      });
+      sock.on('close', () => {
+        if (!done) {
+          if (audioChunks.length) {
+            const buf = Buffer.concat(audioChunks);
+            if (buf.length >= 100) {
+              const audio = { buf, ct: 'audio/mpeg', provider: 'edge', voiceName: cfg.voice };
+              if (HALA_TTS_CACHE.size >= 60) {
+                const firstKey = HALA_TTS_CACHE.keys().next().value;
+                if (firstKey) HALA_TTS_CACHE.delete(firstKey);
+              }
+              HALA_TTS_CACHE.set(cacheKey, { audio, at: Date.now() });
+              return finish(audio);
+            }
+          }
+          finish(null);
+        }
+      });
+
+      sock.on('data', chunk => {
+        recvBuf = Buffer.concat([recvBuf, chunk]);
+        if (!upgraded) {
+          const sepIdx = recvBuf.indexOf('\r\n\r\n');
+          if (sepIdx === -1) return;
+          const headerStr = recvBuf.subarray(0, sepIdx).toString('utf8');
+          if (!/^HTTP\/1\.[01] 101 /i.test(headerStr)) {
+            edgeTtsCooldownUntil = Date.now() + 90 * 1000;
+            return finish(null);
+          }
+          upgraded = true;
+          recvBuf = recvBuf.subarray(sepIdx + 4);
+
+          const ts = new Date().toISOString();
+          const configMsg =
+            `X-Timestamp:${ts}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n` +
+            JSON.stringify({
+              context: {
+                synthesis: {
+                  audio: {
+                    metadataoptions: { sentenceBoundaryEnabled: 'false', wordBoundaryEnabled: 'false' },
+                    outputFormat: 'audio-24khz-48kbitrate-mono-mp3'
+                  }
+                }
+              }
+            });
+          const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${cfg.langTag}'><voice name='${cfg.voice}'><prosody pitch='${cfg.pitch}' rate='${cfg.rate}' volume='+0%'>${escapeXml(trimmed)}</prosody></voice></speak>`;
+          const ssmlMsg =
+            `X-RequestId:${reqId}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${ts}\r\nPath:ssml\r\n\r\n${ssml}`;
+          sock.write(encodeWsTextFrame(configMsg));
+          sock.write(encodeWsTextFrame(ssmlMsg));
+        }
+
+        // Parse incoming unmasked WS frames
+        while (recvBuf.length >= 2) {
+          const opcode = recvBuf[0] & 0x0f;
+          let payloadLen = recvBuf[1] & 0x7f;
+          let offset = 2;
+          if (payloadLen === 126) {
+            if (recvBuf.length < 4) break;
+            payloadLen = recvBuf.readUInt16BE(2);
+            offset = 4;
+          } else if (payloadLen === 127) {
+            if (recvBuf.length < 10) break;
+            payloadLen = Number(recvBuf.readBigUInt64BE(2));
+            offset = 10;
+          }
+          if (recvBuf.length < offset + payloadLen) break;
+          const payload = recvBuf.subarray(offset, offset + payloadLen);
+          recvBuf = recvBuf.subarray(offset + payloadLen);
+
+          if (opcode === 0x02) {
+            // Binary message: 2-byte header len + header + MP3 audio bytes
+            if (payload.length >= 2) {
+              const hLen = payload.readUInt16BE(0);
+              if (payload.length > 2 + hLen) {
+                const hdr = payload.subarray(2, 2 + hLen).toString('utf8');
+                if (hdr.includes('Path:audio')) {
+                  audioChunks.push(Buffer.from(payload.subarray(2 + hLen)));
+                }
+              }
+            }
+          } else if (opcode === 0x01) {
+            const msg = payload.toString('utf8');
+            if (msg.includes('Path:turn.end')) {
+              const buf = Buffer.concat(audioChunks);
+              if (buf.length >= 100) {
+                const audio = { buf, ct: 'audio/mpeg', provider: 'edge', voiceName: cfg.voice };
+                if (HALA_TTS_CACHE.size >= 60) {
+                  const firstKey = HALA_TTS_CACHE.keys().next().value;
+                  if (firstKey) HALA_TTS_CACHE.delete(firstKey);
+                }
+                HALA_TTS_CACHE.set(cacheKey, { audio, at: Date.now() });
+                return finish(audio);
+              }
+              return finish(null);
+            }
+          } else if (opcode === 0x08) {
+            return finish(null);
+          }
+        }
+      });
+    } catch {
+      finish(null);
+    }
+  });
 }
 
 const HALA_GEMINI_VOICES = {
@@ -340,6 +747,34 @@ module.exports = async function handler(req, res) {
 
     if (mode === 'hala') {
       res.setHeader('Cache-Control', 'private, no-store');
+      const azureAudio = await fetchAzureHalaTts(text, lang, persona);
+      if (azureAudio) {
+        res.setHeader('Content-Type', azureAudio.ct);
+        res.setHeader('X-TTS-Provider', 'azure');
+        res.setHeader('X-TTS-Voice', azureAudio.voiceName);
+        return res.status(200).send(azureAudio.buf);
+      }
+      const openAiAudio = await fetchOpenAiHalaTts(text, lang, persona);
+      if (openAiAudio) {
+        res.setHeader('Content-Type', openAiAudio.ct);
+        res.setHeader('X-TTS-Provider', 'openai');
+        res.setHeader('X-TTS-Voice', openAiAudio.voiceName);
+        return res.status(200).send(openAiAudio.buf);
+      }
+      const elevenAudio = await fetchElevenLabsHalaTts(text, lang, persona);
+      if (elevenAudio) {
+        res.setHeader('Content-Type', elevenAudio.ct);
+        res.setHeader('X-TTS-Provider', 'elevenlabs');
+        res.setHeader('X-TTS-Voice', elevenAudio.voiceName);
+        return res.status(200).send(elevenAudio.buf);
+      }
+      const edgeAudio = await fetchEdgeHalaTts(text, lang, persona);
+      if (edgeAudio) {
+        res.setHeader('Content-Type', edgeAudio.ct);
+        res.setHeader('X-TTS-Provider', 'edge');
+        res.setHeader('X-TTS-Voice', edgeAudio.voiceName);
+        return res.status(200).send(edgeAudio.buf);
+      }
       const halaAudio = await fetchGeminiHalaTts(text, lang, persona);
       if (halaAudio) {
         res.setHeader('Content-Type', halaAudio.ct);
