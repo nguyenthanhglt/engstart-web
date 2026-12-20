@@ -121,7 +121,8 @@ async function callGeminiSmart(prompt, apiKey, opts = {}) {
         retryAfter.set(model, Date.now() + (response.status === 404 ? 300000 : 12000));
         continue;
       }
-      const parts = response.json()?.candidates?.[0]?.content?.parts || [];
+      const payloadJson = await response.json();
+      const parts = payloadJson?.candidates?.[0]?.content?.parts || [];
       const text = parts.filter(p => !p.thought).map(p => p.text || '').join('');
       const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || 'null');
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (opts.validate && !opts.validate(parsed))) {
@@ -170,12 +171,13 @@ function validTurn(data, isZh, coach, original) {
     data.viCoachVoice = '';
     return true;
   }
-  const voice = text('viCoachVoice').replace(/\s+/g, ' ');
-  const words = voice.split(' ').length;
-  if (words < 12 || words > 25 || !/[đĐ\u0300-\u036f]/u.test(voice.normalize('NFD')) || /[.!?…]\s+\p{L}/u.test(voice)) return false;
+  const voice = (text('viCoachVoice') || text('tip')).replace(/\s+/g, ' ').trim();
+  const words = voice ? voice.split(' ').length : 0;
+  if (words < 3 || words > 55) return false;
   if (norm(data.correction) === norm(original)) data.correction = '';
-  const example = data.correction || data.betterWay;
-  if (!inLanguage(example) || norm(example) === norm(original)) return false;
+  if (norm(data.betterWay) === norm(original)) data.betterWay = '';
+  if (data.correction && !inLanguage(data.correction)) data.correction = '';
+  if (data.betterWay && !inLanguage(data.betterWay)) data.betterWay = '';
   data.viCoachVoice = voice;
   if (data.correction) data.betterWay = data.betterPinyin = '';
   return true;
@@ -289,8 +291,10 @@ Keep keywords to 2-4 useful phrases. No markdown fences, ONLY raw JSON.`;
       .slice(-8).map(m => ({ role: m.role === 'user' ? 'student' : 'teacher', text: m.text.trim().slice(0, 400) }));
     const last = history.filter(m => m.role === 'student').at(-1);
     if (!last) return res.status(400).json({ error: 'Chưa có câu nói của bạn.' });
+    const learnerName = String(body.learnerName || '').trim().slice(0, 50);
     const prompt = JSON.stringify({
       topic: String(body.topicTitle || 'Trò chuyện tự do').slice(0, 120),
+      ...(learnerName ? { learnerName } : {}),
       missions: Array.isArray(body.missions) ? body.missions.slice(0, 5).map((m, index) => ({ index, goal: String(m).slice(0, 90) })) : [],
       history
     });

@@ -1815,8 +1815,37 @@
   }
 
 
+  function getLearnerGivenName() {
+    const full = String((typeof state !== 'undefined' && state.profile && state.profile.name) || '').trim();
+    if (!full) return '';
+    const parts = full.split(/\s+/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : '';
+  }
+
+  function fixVietnameseNameMishear(rawText, isZh) {
+    const text = String(rawText || '').trim();
+    if (!text || isZh) return text;
+    const given = getLearnerGivenName();
+    if (!given) return text;
+    const asciiGiven = given.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+    const aliases = new Set([asciiGiven]);
+    if (asciiGiven === 'thanh') {
+      ['tan', 'ten', 'than', 'tang', 'tahn', 'ton', 'tann', 'thang', 'tarn', 'dan', 'tam'].forEach(a => aliases.add(a));
+    }
+    const aliasPattern = Array.from(aliases).map(a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    if (!aliasPattern) return text;
+    const introRe = new RegExp(`\\b(i['’]?m|i am|my name['’]?s|my name is|call me|this is)\\s+(${aliasPattern})\\b`, 'gi');
+    let fixed = text.replace(introRe, (_, prefix) => `${prefix} ${given}`);
+    const lastAi = ui.aiMessages && ui.aiMessages.filter(m => m.role === 'ai').at(-1);
+    const askedName = lastAi && /\b(your name|call you|who are you)\b/i.test(String(lastAi.en || lastAi.text || ''));
+    if (askedName && new RegExp(`^(${aliasPattern})[.!?]?$`, 'i').test(fixed.trim())) {
+      fixed = given;
+    }
+    return fixed;
+  }
+
   async function sendHalaMessage(text, speechConfidence, spokenByMic = false, source = 'input') {
-    const clean = String(text || '').trim();
+    const clean = fixVietnameseNameMishear(String(text || '').trim(), getLang() === 'zh');
     if (!clean || ui.aiLoading || hala.showReport || state.mainNav !== "tutor") return;
 
     stopTutorMedia(true);
@@ -1937,7 +1966,8 @@
     const remote = allowAi && /^https?:$/.test(location.protocol) && navigator.onLine !== false;
     const history = ui.aiMessages.slice(-8).map(m => ({ role: m.role, text: (m.text || m.en || '').slice(0, 400) }));
     const missions = (sc.missions || []).map(m => m.label);
-    const params = { mode: 'hala', lang, topicTitle: sc.title, personaId: hala.personaId, missions, history, viVoiceCoach: hala.viVoiceCoach };
+    const learnerName = getLearnerGivenName();
+    const params = { mode: 'hala', lang, topicTitle: sc.title, personaId: hala.personaId, missions, history, viVoiceCoach: hala.viVoiceCoach, ...(learnerName ? { learnerName } : {}) };
     let reason = !allowAi ? 'Bạn đã tắt AI' : !remote ? 'Không có kết nối' : '';
     if (remote) {
       try {
@@ -1999,11 +2029,9 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
   function validReply(data, lang, coach) {
     if (typeof data?.[lang] !== 'string' || !data[lang].trim() || !String(data.vi || '').trim()) return false;
     if (!coach) return true;
-    const text = typeof data.viCoachVoice === 'string' ? data.viCoachVoice.trim() : '';
-    const example = data.correction || data.betterWay;
-    const words = text.split(/\s+/).length;
-    return words >= 12 && words <= 25 && /[đĐ\u0300-\u036f]/u.test(text.normalize('NFD')) &&
-      !/[.!?…]\s+\p{L}/u.test(text) && typeof example === 'string' && !!example.trim();
+    const text = String(data.viCoachVoice || data.tip || '').trim();
+    const words = text ? text.split(/\s+/).length : 0;
+    return words >= 3 && words <= 55;
   }
 
   function chatReason(error) {
