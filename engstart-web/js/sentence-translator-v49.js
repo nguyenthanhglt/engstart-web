@@ -308,6 +308,30 @@
   let errorMsg = '';
   let result = null;
   let audioEl = null;
+  let utterance = null;
+  let pending = null;
+
+  function stopTranslationAudio() {
+    const a = audioEl;
+    audioEl = null;
+    if (a) { a.pause(); a.removeAttribute('src'); a.load(); }
+    if (utterance) {
+      utterance.onend = utterance.onerror = null;
+      utterance = null;
+      window.speechSynthesis?.cancel();
+    }
+  }
+
+  function cancelTranslation() {
+    pending?.abort();
+    pending = null;
+    loading = false;
+    stopTranslationAudio();
+  }
+  window.addEventListener('pagehide', cancelTranslation);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopTranslationAudio();
+  });
 
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -315,15 +339,18 @@
 
   function playVoice(text, lang) {
     if (!text) return;
-    try { if (audioEl) { audioEl.pause(); audioEl = null; } } catch (e) {}
+    stopTranslationAudio();
     const url = '/api/tts?lang=' + encodeURIComponent(lang) + '&text=' + encodeURIComponent(text.slice(0, 180));
     try {
       const a = new Audio(url);
       audioEl = a;
       a.play().catch(() => {
+        if (audioEl !== a || document.hidden || activeTab !== 'sentence') return;
         if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(text);
+          utterance = u;
+          u.onend = u.onerror = () => { if (utterance === u) utterance = null; };
           u.lang = lang;
           window.speechSynthesis.speak(u);
         }
@@ -366,7 +393,7 @@
         </div>
 
         <div class="st49-input-card">
-          <textarea id="st49-input" class="st49-textarea" placeholder="${esc(curDir.placeholder)}">${esc(inputText)}</textarea>
+          <textarea id="st49-input" class="st49-textarea" maxlength="400" placeholder="${esc(curDir.placeholder)}">${esc(inputText)}</textarea>
           <div class="st49-samples">
             <span class="text-[11px] font-bold text-slate-400">Thử nhanh:</span>
             ${curDir.samples.map(s => `<button type="button" data-st-sample="${esc(s)}" class="st49-sample-btn">${esc(s)}</button>`).join('')}
@@ -449,24 +476,36 @@
       return;
     }
 
+    stopTranslationAudio();
+    const request = new AbortController();
+    pending = request;
+    const timer = setTimeout(() => request.abort(), 23000);
+    result = null;
     loading = true;
     errorMsg = '';
     renderTranslator(host);
 
     try {
       const res = await fetch('/api/chat', {
-        method: 'POST',
+        signal: request.signal, method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'sentence_translate', text: clean.slice(0, 400), direction })
       });
       const data = await res.json();
+      if (pending !== request) return;
       if (!res.ok || !data.natural) throw new Error(data.error || 'Chưa dịch được câu này. Hãy thử lại.');
-      result = data;
+      result = { ...data, keywords: Array.isArray(data.keywords) ? data.keywords.filter(k => k?.term && k.meaning) : [] };
     } catch (err) {
-      errorMsg = err.message || 'Không kết nối được dịch vụ dịch. Hãy thử lại sau.';
+      if (pending !== request) return;
+      errorMsg = request.signal.aborted ? 'Dịch quá thời gian chờ, bạn thử lại nhé.' :
+        (err instanceof TypeError || err instanceof SyntaxError ? 'Chưa kết nối được dịch vụ dịch.' : err.message);
     } finally {
-      loading = false;
-      renderTranslator(host);
+      clearTimeout(timer);
+      if (pending === request) {
+        pending = null;
+        loading = false;
+        if (host.isConnected && activeTab === 'sentence') renderTranslator(host);
+      }
     }
   }
 
@@ -477,6 +516,7 @@
     host.addEventListener('click', e => {
       const dirBtn = e.target.closest('[data-st-dir]');
       if (dirBtn) {
+        cancelTranslation();
         direction = dirBtn.dataset.stDir;
         result = null;
         errorMsg = '';
@@ -485,12 +525,14 @@
       }
       const sampleBtn = e.target.closest('[data-st-sample]');
       if (sampleBtn) {
+        cancelTranslation();
         inputText = sampleBtn.dataset.stSample;
         renderTranslator(host);
         doTranslate(host);
         return;
       }
       if (e.target.closest('[data-st-clear]')) {
+        cancelTranslation();
         inputText = '';
         result = null;
         errorMsg = '';
@@ -528,7 +570,20 @@
     });
 
     host.addEventListener('input', e => {
-      if (e.target.id === 'st49-input') inputText = e.target.value;
+      if (e.target.id !== 'st49-input') return;
+      inputText = e.target.value;
+      const update = loading || result || errorMsg;
+      cancelTranslation();
+      result = null;
+      errorMsg = '';
+      host.querySelector('[data-st-clear]').disabled = !inputText;
+      if (update) {
+        host.querySelector('.st49-result')?.remove();
+        host.querySelector('.st49-input-card .text-rose-700')?.remove();
+        const go = host.querySelector('[data-st-go]');
+        go.disabled = false;
+        go.textContent = '✨ Dịch chuẩn bản xứ →';
+      }
     });
 
     host.addEventListener('keydown', e => {
@@ -542,6 +597,11 @@
   function installHook() {
     if (!window.EngStartDictionary || window.EngStartDictionary._st49Wrapped) return;
     const origRender = window.EngStartDictionary.render;
+    const origLeave = window.EngStartDictionary.leave;
+    window.EngStartDictionary.leave = function () {
+      cancelTranslation();
+      return origLeave.call(this);
+    };
     window.EngStartDictionary._st49Wrapped = true;
 
     window.EngStartDictionary.render = function (el, opts) {
@@ -568,6 +628,9 @@
         tabsBar.addEventListener('click', e => {
           const t = e.target.closest('[data-st-tab]');
           if (!t) return;
+          if (activeTab === t.dataset.stTab) return;
+          if (activeTab === 'sentence') cancelTranslation();
+          else origLeave.call(window.EngStartDictionary);
           activeTab = t.dataset.stTab;
           tabsBar.querySelectorAll('[data-st-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.stTab === activeTab));
           wordBox.classList.toggle('hidden', activeTab !== 'word');
@@ -575,6 +638,8 @@
           if (activeTab === 'sentence') {
             renderTranslator(sentBox);
             bindTranslator(sentBox);
+          } else {
+            origRender.call(window.EngStartDictionary, wordBox, opts);
           }
         });
       }

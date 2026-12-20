@@ -203,6 +203,8 @@
 
     function stopAllSpeech() {
       _speechSeqToken += 1;
+      clearTimeout(_zhRowTimer);
+      _zhRowTimer = null;
       try {
         if (_zhAudioEl) { _zhAudioEl.onended = null; _zhAudioEl.onerror = null; _zhAudioEl.pause(); _zhAudioEl = null; }
       } catch (e) {}
@@ -411,8 +413,9 @@
     }
 
     function playChineseAudioFallback(text, rate, onEnd) {
+      const session = _speechSeqToken;
       let finished = false;
-      const done = () => { if (finished) return; finished = true; if (typeof onEnd === 'function') onEnd(); };
+      const done = () => { if (finished || session !== _speechSeqToken) return; finished = true; if (typeof onEnd === 'function') onEnd(); };
       try {
         if (_zhAudioEl) { _zhAudioEl.onended = null; _zhAudioEl.onerror = null; _zhAudioEl.pause(); _zhAudioEl = null; }
         const isHttp = window.location && window.location.protocol.startsWith('http');
@@ -441,7 +444,7 @@
           backup.playbackRate = Math.max(0.65, Math.min(1.25, rate || 1.0));
           _zhAudioEl = backup;
           let backupErr = false;
-          const onBackupFail = () => { if (backupErr) return; backupErr = true; if (_zhAudioEl === backup) _zhAudioEl = null; speakBrowserFallback(); };
+          const onBackupFail = () => { if (backupErr || session !== _speechSeqToken || _zhAudioEl !== backup) return; backupErr = true; if (_zhAudioEl === backup) _zhAudioEl = null; speakBrowserFallback(); };
           backup.onended = () => { if (_zhAudioEl === backup) _zhAudioEl = null; done(); };
           backup.onerror = onBackupFail;
           backup.play().catch(onBackupFail);
@@ -450,7 +453,7 @@
         audio.playbackRate = Math.max(0.65, Math.min(1.25, rate || 1.0));
         _zhAudioEl = audio;
         let primaryErr = false;
-        const onPrimaryFail = () => { if (primaryErr) return; primaryErr = true; if (_zhAudioEl === audio) _zhAudioEl = null; tryBackup(); };
+        const onPrimaryFail = () => { if (primaryErr || session !== _speechSeqToken || _zhAudioEl !== audio) return; primaryErr = true; if (_zhAudioEl === audio) _zhAudioEl = null; tryBackup(); };
         audio.onended = () => { if (_zhAudioEl === audio) _zhAudioEl = null; done(); };
         audio.onerror = onPrimaryFail;
         audio.play().catch(onPrimaryFail);
@@ -495,7 +498,9 @@
       const rate = typeof customRate === 'number' ? customRate : state.speechRate;
       const accent = (state && state.settings && state.settings.accent === 'us') ? 'en-US' : 'en-GB';
 
+      const session = _speechSeqToken;
       const speakViaBrowser = () => {
+        if (session !== _speechSeqToken) return;
         if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
           showToast('Trình duyệt hiện chưa hỗ trợ đọc âm thanh.');
           if (onEnd) onEnd();
@@ -531,7 +536,7 @@
           _enAudioEl = audio;
           let handled = false;
           const fallback = () => {
-            if (handled) return;
+            if (handled || session !== _speechSeqToken || _enAudioEl !== audio) return;
             handled = true;
             if (_enAudioEl === audio) _enAudioEl = null;
             speakViaBrowser();
@@ -713,7 +718,8 @@
     function addXp(amount, msg, rewardKey) {
       state.xp += amount;
       recordDailyActivity(amount,rewardKey);
-      const inferredLang = (state.mainNav === 'chinese' || (state.mainNav === 'typing' && ui.typingLang === 'zh') || (state.mainNav === 'bank' && ui.bankLang === 'zh') || (state.mainNav === 'tutor' && ui.aiLang === 'zh') || (state.mainNav === 'grammar' && ui.aioGrammarLang === 'zh') || (state.mainNav === 'pronunciation' && ui.pronLang === 'zh') || (state.mainNav === 'exercises' && ui.exLang === 'zh') || ((state.mainNav === 'reading' || state.mainNav === 'review') && ui.oqLang === 'zh')) ? 'zh' : 'en';
+      const card = ui.session?.items?.[ui.session.idx];
+      const inferredLang = card?.call ? card.lang : (state.mainNav === 'chinese' || (state.mainNav === 'typing' && ui.typingLang === 'zh') || (state.mainNav === 'bank' && ui.bankLang === 'zh') || (state.mainNav === 'tutor' && ui.aiLang === 'zh') || (state.mainNav === 'grammar' && ui.aioGrammarLang === 'zh') || (state.mainNav === 'pronunciation' && ui.pronLang === 'zh') || (state.mainNav === 'exercises' && ui.exLang === 'zh') || ((state.mainNav === 'reading' || state.mainNav === 'review') && ui.oqLang === 'zh')) ? 'zh' : 'en';
       if (window.EngStartEngagement?.record) window.EngStartEngagement.record('xp', { amount, lang: inferredLang });
       saveState();
       updateHeader();
@@ -731,10 +737,224 @@
       return { box, intervalDays };
     }
 
+    // Call review shares the existing SRS history, account boundary and reset generation.
+    // First sightings carry a compact key only. A later correction becomes a review card.
+    const callSrs = (() => {
+      const prefix = 'call69:';
+      const enabled = () => state.settings?.autoCallSrs !== false;
+      const tidy = s => typeof s === 'string' ? s.normalize('NFC').replace(/\s+/gu, ' ').trim() : '';
+      const normalize = (s, lang) => (tidy(s).normalize('NFKC').toLowerCase()
+        .replace(/[’']/g, '').match(/[\p{L}\p{M}\p{N}]+/gu) || []).join(lang === 'zh' ? '' : ' ');
+      const language = lang => lang === 'zh' ? 'Tiếng Trung' : 'Tiếng Anh';
+      const active = row => row?.kind === 'call' && (row.lang === 'en' || row.lang === 'zh') &&
+        !!tidy(row.original) && !!tidy(row.fix);
+      const due = row => !row.box || Number(row.nextReview) <= Date.now();
+      const stamp = row => Math.max(Date.now(), safeNum(row?.reviewedAt) + 1);
+
+      // Group well-defined corrections across different examples. For an unfamiliar change
+      // require the same original and correction, avoiding broad matches on isolated words.
+      function pattern(a, b, lang) {
+        if (lang === 'zh') {
+          if (a.includes('不有') && b.includes('没有')) return 'negate-you';
+          if (a.includes('喜欢很') && b.includes('很喜欢')) return 'degree-xihuan';
+          if (/我(?:是)(?:很)?(?:忙|累|开心|高兴|好|漂亮)/.test(a) && /我很/.test(b)) return 'adjective-shi';
+          if (/我(?:在|去)(今天|明天|昨天)/.test(a) && /我(今天|明天|昨天)(?:去|在)/.test(b)) return 'time-position';
+          for (const measure of ['杯','本','件']) {
+            if (b.replace(new RegExp('([一二两三四五六七八九十])' + measure), '$1') === a) return 'measure-' + measure;
+          }
+        } else {
+          if (/\bvery (like|love|enjoy)\b/.test(a) && (/\breally (like|love|enjoy)\b/.test(b) || /\bvery much\b/.test(b))) return 'very-like';
+          if (/^i /.test(a) && b.replace(/^i am |^im /,'i ') === a) return 'missing-am';
+          if (a.replace(/^i am |^im /,'i ') === b && /^i /.test(b)) return 'extra-am';
+          if (/\bgo(?:ing)? to home\b/.test(a) && /\bgo(?:ing)? home\b/.test(b)) return 'go-home';
+          if (/\bhow many money\b/.test(a) && /\bhow much\b/.test(b)) return 'money-much';
+          if (/\b(want|need) to \w+/.test(b) && b.replace(/\b(want|need) to /, '$1 ') === a) return 'infinitive';
+          if (/^(he|she|it) dont /.test(a) && /^(he|she|it) doesnt /.test(b)) return 'doesnt';
+          const singular = a.match(/^(he|she|it) (go|like|want|have|play|eat|work|study|live)\b/);
+          if (singular) {
+            const verb = singular[2];
+            const form = {go:'goes',study:'studies',have:'has'}[verb] || verb + 's';
+            if (b === a.replace(singular[0], singular[1] + ' ' + form)) return 'third-person';
+          }
+        }
+        return a + '\n' + b;
+      }
+
+      // Deterministic map key, never a transcript embedded in a DOM id or a storage key.
+      function keyFor(a, b, lang) {
+        const value = pattern(a, b, lang);
+        let h = 2166136261, k = 5381;
+        for (let i=0; i<value.length; i++) {
+          h = Math.imul(h ^ value.charCodeAt(i), 16777619);
+          k = Math.imul(k, 33) ^ value.charCodeAt(i);
+        }
+        return prefix + lang + ':' + (h >>> 0).toString(36) + '-' + (k >>> 0).toString(36);
+      }
+
+      function observe(turn, lang) {
+        if (!turn || turn.callReview || !enabled() || turn.fromHint || !turn.correction) return;
+        const original = tidy(turn.text), fix = tidy(turn.correction);
+        if (!original || !fix || original.length > 400 || fix.length > 400) return;
+        const a = normalize(original,lang), b = normalize(fix,lang);
+        const script = lang === 'zh' ? /[\u3400-\u9fff]/u : /[a-z]/;
+        if (!script.test(a) || !script.test(b) || a === b) return;
+        const id = keyFor(a,b,lang);
+        const last = state.srsData[id];
+        const now = stamp(last);
+        const hits = (active(last) || last?.kind === 'call-seen' ? safeNum(last.hits) : 0) + 1;
+        turn.callReview = { id, lang, added: hits >= 2 && !active(last) };
+        if (hits === 1) {
+          state.srsData[id] = { kind: 'call-seen', hits, reviewedAt: now };
+          saveState();
+        } else {
+          // A recurrence after a good review brings the same card back to today's queue.
+          promote(turn,hits);
+        }
+      }
+
+      function promote(turn,hits) {
+        const { id, lang } = turn.callReview;
+        const now = stamp(state.srsData[id]);
+        state.srsData[id] = {
+          kind:'call', lang, hits, original:tidy(turn.text), fix:tidy(turn.correction),
+          tip:tidy(turn.viCoachVoice || turn.tip).slice(0,280), lastHit:now,
+          reviewedAt:now, box:0, intervalDays:0, nextReview:now
+        };
+        saveState();
+        updateHeader();
+      }
+
+      function asCard(id, row) {
+        if (!id.startsWith(prefix) || !active(row)) return null;
+        return { id, call:true, lang:row.lang, en:row.fix, srs:row };
+      }
+
+      function report(turns) {
+        const keys = new Set(), added = new Set();
+        const pending = new Map();
+        for (const [idx,m] of turns.entries()) {
+          if (!m.callReview) continue;
+          const { id } = m.callReview;
+          const row = state.srsData[id];
+          if (active(row)) {
+            if (due(row)) keys.add(id);
+            if (m.callReview.added) added.add(id);
+          } else if (row?.kind === 'call-seen') pending.set(id,idx);
+        }
+        if (!keys.size && !pending.size) return '';
+        return `<div class="cr-report cr-colors">
+          <strong>Ôn lỗi từ cuộc gọi</strong>
+          ${keys.size ? `<p>${added.size} thẻ mới · ${keys.size} thẻ đến hạn</p>
+            <button type="button" class="cr-start" data-hala="review-calls">Ôn ngay ${keys.size} thẻ →</button>` : ''}
+          ${pending.size ? `<details class="cr-list" ${keys.size ? '' : 'open'}>
+            <summary>Gặp lần đầu (${pending.size})</summary>
+            <p>Thêm ngay hoặc chờ đến lần gặp thứ hai.</p>
+            <ul>${[...pending.values()].map(idx => `<li class="cr-row">
+              <div class="cr-sample" lang="${turns[idx].callReview.lang}">${fcEscape(turns[idx].correction)}</div>
+              <button type="button" class="cr-link" data-hala="keep-error" data-idx="${idx}">+ Thêm ngay vào SRS</button>
+            </li>`).join('')}</ul></details>` : ''}
+        </div>`;
+      }
+      function keep(turn) {
+        const row = state.srsData[turn?.callReview?.id];
+        if (row?.kind !== 'call-seen') return;
+        turn.callReview.added = true;
+        promote(turn,1);
+      }
+      function reviewCall(turns) {
+        const keys = new Set(turns.map(t => t.callReview?.id).filter(Boolean));
+        ui.reviewSubTab = 'srs';
+        showMainPage('review');
+        const cards = getSrsBuckets().due.filter(c => c.call && keys.has(c.id));
+        if (cards.length) startCardSession(null,cards,'Lỗi trong cuộc gọi vừa rồi');
+      }
+
+      function panel(cards) {
+        const count = cards.filter(w => due(w.srs)).length;
+        const list = cards.map(w => {
+          const r = w.srs;
+          const days = Math.ceil((r.nextReview - Date.now()) / DAY_MS);
+          return `<li class="cr-row">
+            <div class="cr-meta"><strong>${language(w.lang)}</strong> · ${r.hits|0} lần gặp · ${due(r) ? 'Đến hạn' : 'Sau '+days+' ngày'}</div>
+            <p lang="${w.lang}">${fcEscape(r.original)}</p>
+            <div class="cr-actions">
+              <button class="cr-link" type="button" data-call-srs="one" data-key="${fcEscape(w.id)}">Tự sửa câu này →</button>
+              <button class="cr-remove" type="button" data-call-srs="remove" data-key="${fcEscape(w.id)}">Xóa thẻ</button>
+            </div></li>`;
+        }).join('');
+        return `<section class="cr-panel cr-colors" aria-label="Lỗi từ cuộc gọi">
+          <div class="cr-heading">
+            <div class="cr-copy"><h2>Lỗi từ cuộc gọi</h2>
+              <p>${cards.length ? `${count} đến hạn · ${cards.length} thẻ đã lưu` : 'Bạn có thể ôn lại lỗi khi luyện nói tiếng Anh và tiếng Trung.'}</p>
+            </div>
+            ${cards.length ? `<button type="button" class="cr-start" data-call-srs="study">${count ? 'Ôn '+count+' lỗi' : 'Ôn trước'} →</button>` : ''}
+          </div>
+          ${list ? `<details class="cr-list" ${ui.callListOpen ? 'open' : ''}>
+            <summary>Xem các câu cần sửa (${cards.length})</summary><ul>${list}</ul></details>` : ''}
+          <label class="cr-opt"><input type="checkbox" data-call-srs="auto" ${enabled()?'checked':''}>
+            <span>Tự thêm sau 2 lần mắc cùng lỗi</span></label>
+          <p class="cr-note">Thẻ lưu câu bạn nói, câu sửa và góp ý cùng tiến độ học. Không lưu bản ghi âm.</p>
+        </section>`;
+      }
+
+      function flashcard(s, ratings) {
+        const w = s.items[s.idx], r = w.srs;
+        return `<article class="fc-panel cr-study cr-colors" data-fc-face="${s.flipped ? 'back' : 'front'}">
+          <div class="fc-head"><div class="fc-meta"><strong>${language(w.lang)}</strong><span>Lỗi từ cuộc gọi</span><span>Gặp ${r.hits|0} lần</span></div></div>
+          <div class="cr-origin"><small>Câu của bạn</small>
+            <p lang="${w.lang}">${fcEscape(r.original)}</p>
+          </div>
+          <div class="cr-answer" aria-live="polite">${s.flipped ? `
+            <small>Câu sửa</small><p lang="${w.lang}">${fcEscape(r.fix)}</p>
+            <div class="fc-tools">${fcAudio(r.fix,w.lang,false,'Nghe câu sửa')}${fcAudio(r.fix,w.lang,true,'Chậm')}</div>
+            ${r.tip ? `<div class="cr-tip">${fcEscape(r.tip)}</div>` : ''}` : `
+            <strong>Bạn sẽ sửa câu này thế nào?</strong>
+            <p class="cr-prompt">Thử nói lại một lần trước khi xem đáp án.</p>`}</div>
+          <div class="fc-bottom">${s.flipped ? `
+            <div class="fc-rating-head"><strong>Bạn nhớ cách sửa đến đâu?</strong>
+              <button id="card-flip-btn" class="fc-text-btn" type="button">Lật lại</button></div>
+            <div class="fc-ratings">${ratings}</div>` :
+            '<button type="button" id="card-flip-btn" class="fc-btn fc-primary fc-reveal">Xem câu sửa</button>'}</div>
+        </article>`;
+      }
+
+      function action(btn) {
+        const act = btn.dataset.callSrs;
+        ui.callListOpen = !!document.querySelector('#page-review .cr-list[open]');
+        if (act === 'auto') {
+          (state.settings ||= {}).autoCallSrs = btn.checked;
+          touchProgress('settings/autoCallSrs');
+          saveState();
+          showToast(btn.checked ? 'Đã bật tự thêm lỗi vào SRS.' : 'Đã tạm dừng tự thêm lỗi. Thẻ cũ vẫn được giữ.');
+          return;
+        }
+        const {due:today,learning,mastered} = getSrsBuckets();
+        const all = [...today,...learning,...mastered].filter(w => w.call);
+        if (act === 'study') {
+          const queue = all.filter(w => due(w.srs));
+          startCardSession(null,queue.length ? queue : all,'Lỗi từ cuộc gọi');
+          return;
+        }
+        const w = all.find(w => w.id === btn.dataset.key);
+        if (!w) return;
+        if (act === 'one') startCardSession(null,[w],'Lỗi từ cuộc gọi');
+        if (act === 'remove' && window.confirm('Xóa thẻ và số lần gặp lỗi này? Nếu lỗi lặp lại hai lần, ứng dụng có thể tạo thẻ mới.')) {
+          // Preserve deletion across stale cloud pulls, with no saved sentence left.
+          state.srsData[w.id] = { kind:'call-removed', reviewedAt:stamp(w.srs) };
+          saveState();
+          updateHeader();
+          renderReviewPage();
+        }
+      }
+      return { observe, asCard, report, keep, reviewCall, panel, flashcard, action, stamp, due };
+    })();
+
+
     function updateSrsWord(wordId, quality) {
-      const now = Date.now();
+      const card = callSrs.asCard(wordId, state.srsData[wordId]);
+      const now = card ? callSrs.stamp(card.srs) : Date.now();
       const { box, intervalDays } = srsSchedule(state.srsData[wordId], quality);
-      state.srsData[wordId] = { box, intervalDays, reviewedAt: now, nextReview: now + intervalDays * DAY_MS };
+      state.srsData[wordId] = { ...card?.srs, box, intervalDays, reviewedAt: now, nextReview: now + intervalDays * DAY_MS };
       saveState();
       updateHeader();
     }
@@ -745,13 +965,16 @@
       const learning = [];
       const mastered = [];
       Object.keys(state.srsData).forEach(id => {
-        const w = ALL_WORDS.find(x => x.id === id);
-        if (!w) return;
         const rec = state.srsData[id];
+        const w = id.startsWith('call69:') ? callSrs.asCard(id,rec) : ALL_WORDS.find(x => x.id === id);
+        if (!w || !rec) return;
         if (rec.nextReview <= now || rec.box === 0) due.push({ ...w, srs: rec });
         else if (rec.box >= 4) mastered.push({ ...w, srs: rec });
         else learning.push({ ...w, srs: rec });
       });
+      // Within the due queue, prioritize recurring call errors, then preserve word order.
+      due.sort((a,b) => Number(!!b.call) - Number(!!a.call) ||
+        (a.call ? b.srs.hits - a.srs.hits || b.srs.lastHit - a.srs.lastHit : 0));
       return { due, learning, mastered };
     }
 
@@ -900,6 +1123,18 @@
           ui.oqDashActive = false;
         }
         if (state.mainNav === 'settings') window.EngStartProfileSettings?.stopSample?.();
+        if (state.mainNav === 'practice-lab') window.EngStartPracticeLab?.leave?.();
+        if (state.mainNav === 'pronunciation' && _ipaRecUrl) {
+          stopIpaAudio();
+          URL.revokeObjectURL(_ipaRecUrl);
+          _ipaRecUrl = null;
+          if (ui.ipaPractice) ui.ipaPractice.hasRecording = false;
+        }
+        if (readingRequest) {
+          readingRequest.abort();
+          readingRequest = null;
+          ui.oqAiGenerating = false;
+        }
         if (state.mainNav === 'videos') {
           clearInterval(_ytSyncTimer);
           if (ui.localVideoUrl) { URL.revokeObjectURL(ui.localVideoUrl); ui.localVideoUrl = null; }
@@ -980,6 +1215,7 @@
     }
 
     function switchTrack(trackName) {
+      stopAllSpeech();
       if (state.mainNav === 'bank') window.EngStartVocabulary?.leave();
       if (state.mainNav === 'dictionary') window.EngStartDictionary?.leave();
       stopIpaAudio(); stopIpaPracticeRecording();
@@ -1319,8 +1555,11 @@
     }
 
     function playFullDialogue(d) {
+      stopAllSpeech();
+      const token = _speechSeqToken;
       let i = 0;
       function next() {
+        if (token !== _speechSeqToken) return;
         if (i >= d.lines.length || state.activeTrack !== 'dialogue') {
           ui.dialoguePlayingIdx = -1;
           renderDialogueTrack();
@@ -1619,6 +1858,14 @@
     function fcTopBar(s) {
       return `<div class="fc-topbar"><button type="button" id="exit-study-btn" class="fc-btn"><i data-lucide="arrow-left" aria-hidden="true"></i>Quay lại</button><div class="fc-session-title"><small>FLASHCARD · ${s.type==='srs_cards'?'ÔN TẬP':'LỘ TRÌNH'}</small><strong>${fcEscape(s.title)}</strong></div><div class="fc-tools"><button type="button" id="toggle-zen-btn" class="fc-btn" aria-pressed="${ui.zenMode}"><i data-lucide="maximize-2" aria-hidden="true"></i>Zen</button><button type="button" id="study-notebook-btn" class="fc-btn"><i data-lucide="notebook-pen" aria-hidden="true"></i>Sổ tay</button></div></div>${fcProgress(s.done ? s.items.length : s.idx,s.items.length)}`;
     }
+    function renderSrsVisual(w, session) {
+      // Topic art ships with every build. The per-word collection is optional.
+      const topic = session.type === 'srs_cards' && TOPIC_IMAGES[w.topicId];
+      if (!topic) return renderWordVisual(w,'fc-image') + '<span class="fc-image-label">Minh họa</span>';
+      return '<img src="' + fcEscape(topic) + '" class="fc-image" alt="' + fcEscape(w.topicTitle) +
+        '"><span class="fc-image-label">Chủ đề</span>';
+    }
+
     function renderEnglishFlashcard(s) {
       const w = s.items[s.idx], info = state.srsData[w.id], back = s.flipped, reverse = s.frontLang === 'vi' && !back;
       const hint = s.hintLevel > 0 ? w.en.slice(0, Math.min(s.hintLevel, w.en.length)) + (s.hintLevel < w.en.length ? '…' : '') : '';
@@ -1627,9 +1874,10 @@
         const d = srsSchedule(info,i).intervalDays;
         return `<button type="button" class="fc-rate fc-rate-${i}" data-srs-rate="${i}"><strong>${label} <kbd>${i+1}</kbd></strong><small>${d ? 'Ôn sau '+d+' ngày' : 'Ôn hôm nay'}</small></button>`;
       }).join('');
+      if (w.call) return callSrs.flashcard(s, ratings);
       return `<article class="fc-panel fc-en" data-fc-face="${back?'back':'front'}">
         <div class="fc-head"><div class="fc-meta"><strong>Thẻ ${s.idx+1}/${s.items.length}</strong><span>${fcEscape(w.pos)}</span>${info ? `<span title="Hộp ôn tập hiện tại">SRS ${info.box}/4</span>`:''}</div><div class="fc-switch" role="group" aria-label="Chiều học"><button type="button" data-front-lang="en" aria-pressed="${s.frontLang==='en'}">Anh → Việt</button><button type="button" data-front-lang="vi" aria-pressed="${s.frontLang==='vi'}">Việt → Anh</button></div></div>
-        <div class="fc-prompt"><div class="fc-visual">${reverse?'<div class="fc-visual-placeholder" aria-hidden="true">VI<span>→</span>EN</div>':renderWordVisual(w,'fc-image')+'<span class="fc-image-label">Minh họa</span>'}</div><div class="fc-word-area"><small class="fc-kicker">${reverse?'NGHĨA TIẾNG VIỆT':'TỪ TIẾNG ANH'}</small><h2 class="fc-word${reverse?' fc-reverse':''}">${fcEscape(reverse?w.vi:w.en)}</h2>${!reverse?`<p class="fc-ipa">${fcEscape(w.ipa)}</p><div class="fc-tools">${fcAudio(w.en,'en',false,'Nghe')}${fcAudio(w.en,'en',true,'Chậm')}</div>`:'<p class="fc-ipa">Nhớ lại từ tiếng Anh.</p>'}</div></div>
+        <div class="fc-prompt"><div class="fc-visual">${reverse?'<div class="fc-visual-placeholder" aria-hidden="true">VI<span>→</span>EN</div>':renderSrsVisual(w,s)}</div><div class="fc-word-area"><small class="fc-kicker">${reverse?'NGHĨA TIẾNG VIỆT':'TỪ TIẾNG ANH'}</small><h2 class="fc-word${reverse?' fc-reverse':''}">${fcEscape(reverse?w.vi:w.en)}</h2>${!reverse?`<p class="fc-ipa">${fcEscape(w.ipa)}</p><div class="fc-tools">${fcAudio(w.en,'en',false,'Nghe')}${fcAudio(w.en,'en',true,'Chậm')}</div>`:'<p class="fc-ipa">Nhớ lại từ tiếng Anh.</p>'}</div></div>
         <div class="fc-content" aria-live="polite">${back?`<div class="fc-meaning"><small class="fc-kicker">NGHĨA</small><h3>${fcEscape(w.vi)}</h3>${w.usage?`<p class="fc-usage">${fcEscape(w.usage)}</p>`:''}</div>${w.exEn?`<div class="fc-example"><div class="fc-example-head"><small class="fc-kicker">VÍ DỤ</small><div class="fc-tools">${w.exBlank && w.exBlank!==w.exEn?`<button type="button" id="toggle-blank-btn" class="fc-btn fc-small" aria-pressed="${!!s.hideExample}">${s.hideExample?'Hiện từ':'Ẩn từ để thử'}</button>`:''}${fcAudio(w.exEn,'en',false,'Nghe câu')}</div></div><p class="fc-sentence">${s.hideExample?fcEscape(w.exBlank):fcExample(w.en,w.exEn)}</p><p class="fc-translation">${fcEscape(w.exVi)}</p></div>`:''}`:reverse?`<div class="fc-recall"><label for="card-recall-input">Gõ từ tiếng Anh bạn nhớ</label><div class="fc-input-row"><input type="text" id="card-recall-input" value="${fcEscape(s.typedValue)}" placeholder="Nhập từ..." autocomplete="off" spellcheck="false"><button type="button" id="card-check-recall-btn" class="fc-btn">Kiểm tra</button></div><div class="fc-recall-help"><button type="button" id="card-hint-btn" class="fc-text-btn">Gợi ý chữ cái</button>${hint?`<span>${fcEscape(hint)}</span>`:''}</div>${s.recallResult?`<p class="fc-feedback ${s.recallResult==='correct'?'is-correct':'is-wrong'}">${s.recallResult==='correct'?'Chính xác! Hãy xem đáp án và ví dụ.':'Chưa khớp. Thử lại hoặc xem đáp án.'}</p>`:''}</div>`:`<div class="fc-question"><strong>Bạn có nhớ nghĩa của từ này không?</strong><p>Nghe từ, tự nhớ nghĩa rồi mở đáp án để kiểm tra.</p></div>`}</div>
         <div class="fc-bottom">${back?`<div class="fc-rating-head"><strong>Bạn nhớ từ này đến mức nào?</strong><button id="card-flip-btn" class="fc-text-btn" type="button">Lật lại</button></div><div class="fc-ratings">${ratings}</div>`:`<button type="button" id="card-flip-btn" class="fc-btn fc-primary fc-reveal"><i data-lucide="rotate-cw" aria-hidden="true"></i>Xem nghĩa &amp; ví dụ <kbd>Space</kbd></button>`}</div>
         <div class="fc-shortcuts"><span><kbd>A</kbd> Nghe từ</span><span><kbd>Space</kbd> Lật thẻ</span><span><kbd>1–4</kbd> Đánh giá</span></div>
@@ -1674,7 +1922,7 @@
               <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto"><i data-lucide="party-popper" class="w-8 h-8"></i></div>
               <div>
                 <h2 class="text-2xl font-extrabold text-slate-900">Hoàn thành học thẻ!</h2>
-                <p class="text-sm text-slate-600 mt-1">Thuật toán SRS đã tự động lên lịch ôn tập cho ${s.items.length} từ vừa học.</p>
+                <p class="text-sm text-slate-600 mt-1">SRS đã cập nhật lịch ôn cho ${s.items.length} thẻ vừa học.</p>
               </div>
               <div class="flex flex-wrap items-center justify-center gap-3">
                 <button type="button" id="exit-study-btn-2" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold">Quay lại</button>
@@ -2020,24 +2268,32 @@
       }
     ];
 
+    let readingRequest = null;
     async function generateAiReadingPassage(topicInput, lang) {
+      if (readingRequest) return;
       if (state && state.settings && state.settings.allowAi === false) {
         showToast('Bạn đang tắt gửi nội dung cho AI trong Cài đặt → Quyền riêng tư.');
         return;
       }
       const topic = String(topicInput || '').trim() || (lang === 'zh' ? 'đi mua sắm cuối tuần' : 'a fun day at the zoo');
       const isZh = lang === 'zh';
+      const request = new AbortController();
+      readingRequest = request;
+      const timeout = setTimeout(() => request.abort(), 19500);
       ui.oqAiGenerating = true;
       if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage();
       try {
         const resp = await fetch('/api/chat', {
-          method: 'POST',
+          signal: request.signal, method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ mode: 'reading', lang: isZh ? 'zh' : 'en', topic })
         });
         if (!resp.ok) throw new Error('AI server unavailable');
         const obj = await resp.json();
-        if (!obj || !obj.before || !obj.blank || !Array.isArray(obj.options) || obj.options.length < 2) {
+        if (readingRequest !== request) return;
+        const answer = Number(obj?.correctIdx);
+        if (!obj?.before || !obj.blank || !Array.isArray(obj.options) || obj.options.length < 2 ||
+            !Number.isInteger(answer) || answer < 0 || answer >= Math.min(obj.options.length, 4)) {
           throw new Error('Incomplete passage');
         }
         const newItem = {
@@ -2052,7 +2308,7 @@
           vi: String(obj.vi || ''),
           question: String(obj.question || 'What is the passage about?'),
           options: obj.options.slice(0, 4).map(String),
-          correctIdx: Math.max(0, Math.min(3, Number(obj.correctIdx) || 0)),
+          correctIdx: answer,
           explanation: String(obj.explanation || '')
         };
         OQ_READING_PASSAGES.push(newItem);
@@ -2064,10 +2320,15 @@
         ui.oqReadQuizPicked = null;
         showToast('✨ Đã tạo bài đọc mới bằng AI!');
       } catch (e) {
-        showToast('Chưa gọi được AI tạo bài — bạn hãy dùng nút "Đổi câu khác" nhé!');
+        if (readingRequest === request) showToast('Chưa gọi được AI tạo bài — bạn hãy dùng nút "Đổi câu khác" nhé!');
       } finally {
-        ui.oqAiGenerating = false;
-        if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage();
+        clearTimeout(timeout);
+        if (readingRequest === request) {
+          readingRequest = null;
+          ui.oqAiGenerating = false;
+          if (state.mainNav === 'reading') renderAioReadingPage();
+          else if (state.mainNav === 'review') renderReviewPage();
+        }
       }
     }
 
@@ -2533,6 +2794,9 @@
       if (!el) return;
       const { due, learning, mastered } = getSrsBuckets();
       const subTab = ui.reviewSubTab || 'srs';
+      const allCards = [...due, ...learning, ...mastered];
+      const calls = allCards.filter(w => w.call);
+      const words = allCards.filter(w => !w.call);
 
       const switcherHtml = `
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-2 flex flex-wrap items-center gap-1.5">
@@ -2550,49 +2814,34 @@
       }
 
       el.innerHTML = switcherHtml + `
-        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div class="text-xs font-bold uppercase tracking-wider text-indigo-600">Lặp lại ngắt quãng (Spaced Repetition)</div>
-            <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">Kho Ôn Tập Thông Minh SRS</h1>
-            <p class="text-sm text-slate-600 mt-1">Tự động nhắc ôn những từ bạn sắp quên đúng thời điểm (Hôm nay → 1 ngày → 3 ngày → 14 ngày).</p>
+        <section class="cr-today cr-colors">
+          <div class="cr-heading">
+            <h1>Lịch ôn của bạn</h1>
+            ${due.length ? `<button type="button" id="start-srs-due-btn" class="cr-start">Ôn ${due.length} thẻ đến hạn →</button>` : ''}
           </div>
-          ${due.length > 0 ? `
-            <button type="button" id="start-srs-due-btn" class="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-xs flex items-center gap-2 shrink-0">
-              <i data-lucide="play" class="w-4 h-4 fill-current"></i> Ôn ngay ${due.length} từ đến hạn
-            </button>
-          ` : ''}
-        </div>
+          <div class="cr-stats">
+            <div><strong>${due.length}</strong>Đến hạn</div>
+            <div><strong>${learning.length}</strong>Đang học</div>
+            <div><strong>${mastered.length}</strong>Thành thạo</div>
+          </div>
+        </section>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div class="bg-white p-5 rounded-2xl border border-rose-200/80 shadow-xs">
-            <div class="text-xs font-bold uppercase text-rose-600">Cần ôn hôm nay</div>
-            <div class="text-3xl font-extrabold text-slate-900 mt-1">${due.length} <span class="text-sm font-semibold text-slate-400">từ</span></div>
-          </div>
-          <div class="bg-white p-5 rounded-2xl border border-amber-200/80 shadow-xs">
-            <div class="text-xs font-bold uppercase text-amber-600">Đang ghi nhớ (1–7 ngày)</div>
-            <div class="text-3xl font-extrabold text-slate-900 mt-1">${learning.length} <span class="text-sm font-semibold text-slate-400">từ</span></div>
-          </div>
-          <div class="bg-white p-5 rounded-2xl border border-emerald-200/80 shadow-xs">
-            <div class="text-xs font-bold uppercase text-emerald-600">Đã thành thạo (14 ngày)</div>
-            <div class="text-3xl font-extrabold text-slate-900 mt-1">${mastered.length} <span class="text-sm font-semibold text-slate-400">từ</span></div>
-          </div>
-        </div>
-
-        ${(due.length + learning.length + mastered.length) === 0 ? `
+        ${callSrs.panel(calls)}
+        ${!allCards.length ? `
           <div class="bg-white rounded-2xl border border-slate-200/80 p-10 text-center space-y-3">
             <div class="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mx-auto"><i data-lucide="brain" class="w-7 h-7"></i></div>
-            <h3 class="text-base font-bold text-slate-800">Chưa có từ nào trong lịch SRS</h3>
+            <h3 class="text-base font-bold text-slate-800">Hãy bắt đầu với một bộ thẻ</h3>
             <p class="text-sm text-slate-500 max-w-md mx-auto">Hãy vào <strong>Lộ trình</strong> và học thử Bài 01. Mỗi thẻ bạn chấm điểm (Quên / Khó / Tốt / Dễ) sẽ tự động được xếp lịch ôn tại đây!</p>
             <button type="button" data-main-nav="roadmap" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Bắt đầu học thẻ ngay</button>
           </div>
-        ` : `
+        ` : !words.length ? '' : `
           <div class="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
-            <div class="flex items-center justify-between">
-              <h2 class="text-base font-extrabold text-slate-900">Danh sách từ đã đưa vào SRS (${due.length + learning.length + mastered.length})</h2>
-              ${learning.length + mastered.length > 0 ? `<button type="button" id="start-srs-all-btn" class="text-xs font-bold text-indigo-600 hover:underline">Ôn lại toàn bộ</button>` : ''}
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-base font-extrabold text-slate-900">Từ vựng (${words.length})</h2>
+              <button type="button" id="start-srs-all-btn" class="text-xs font-bold text-indigo-600 hover:underline">Ôn tất cả từ</button>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              ${[...due, ...learning, ...mastered].map(w => {
+              ${words.map(w => {
                 const isDue = w.srs.nextReview <= Date.now() || w.srs.box === 0;
                 const daysLeft = Math.max(0, Math.ceil((w.srs.nextReview - Date.now()) / DAY_MS));
                 return `
@@ -3192,7 +3441,10 @@
         if (!res.ok) throw Error('AI service unavailable');
         const data = await res.json();
         serverAiEnabled = Boolean(data && data.enabled);
-        if (serverAiEnabled && state.mainNav === 'tutor') renderAiTutorPage();
+        if (state.mainNav === 'tutor') {
+          if (serverAiEnabled) renderAiTutorPage();
+          else window.NT_HALA_TUTOR?.serverUnavailable?.();
+        }
         return serverAiEnabled;
       } catch {
         // A transient discovery failure must not disable subsequent chat requests.
@@ -4016,7 +4268,7 @@
                 <div class="text-xs text-slate-600">Gợi ý nghĩa: <strong>${item.vi}</strong> (${item.sub})</div>
               </div>
               <div class="flex items-center gap-2">
-                <input type="text" id="ex-fill-input" ${ui.exFillChecked !== null ? 'disabled' : ''} value="${(ui.exFillInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán cần điền...' : 'Gõ từ tiếng Anh cần điền...'}" class="flex-1 px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-amber-500 text-sm font-bold outline-none disabled:opacity-70" />
+                <input type="text" id="ex-fill-input" ${ui.exFillChecked !== null ? 'disabled' : ''} value="${(ui.exFillInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán cần điền...' : 'Gõ từ tiếng Anh cần điền...'}" enterkeyhint="done" class="flex-1 min-w-0 w-full px-3 sm:px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-amber-500 text-sm font-bold outline-none disabled:opacity-70" />
                 <button type="button" id="ex-fill-check-btn" ${ui.exFillChecked !== null ? 'disabled' : ''} class="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs sm:text-sm font-bold shrink-0">Kiểm tra</button>
               </div>
               ${ui.exFillChecked !== null ? `
@@ -4987,6 +5239,9 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         stopIpaAudio(); stopIpaPracticeRecording();
+        if (state.mainNav !== 'tutor') stopAllSpeech();
+        if (state.mainNav === 'dictionary') window.EngStartDictionary?.leave?.();
+        if (state.mainNav === 'settings') window.EngStartProfileSettings?.stopSample?.();
         if (ui.ipaPractice && state.mainNav === 'pronunciation') renderAioPronunciationPage();
       }
     });
@@ -5136,6 +5391,11 @@
     function renderHomePage() {
       if (window.EngStartEngagement && typeof window.EngStartEngagement.renderHome === 'function') {
         window.EngStartEngagement.renderHome();
+        const reviewButton = document.querySelector('#page-home [data-main-nav="review"]');
+        const dueCards = reviewButton && getSrsBuckets().due;
+        if (dueCards?.some(w => w.call)) {
+          reviewButton.textContent = 'Ôn ngay ' + dueCards.length + ' thẻ đến hạn SRS →';
+        }
         return;
       }
       const el = document.getElementById('page-home');
@@ -5207,7 +5467,7 @@
               <button type="button" data-main-nav="review" class="w-full p-3.5 rounded-2xl bg-white hover:bg-emerald-50/40 border border-[#E5D6B5] flex items-center justify-between gap-3 text-left transition-all">
                 <div>
                   <div class="text-[11px] font-bold text-emerald-700">Ôn SRS &amp; Game 60s</div>
-                  <div class="font-extrabold text-sm text-slate-900">${due.length > 0 ? `Ôn ngay ${due.length} từ đến hạn SRS` : 'Chơi 1 ván Game Đua tốc độ 60 giây'}</div>
+                  <div class="font-extrabold text-sm text-slate-900">${due.length > 0 ? `Ôn ngay ${due.length} thẻ đến hạn SRS` : 'Chơi 1 ván Game Đua tốc độ 60 giây'}</div>
                 </div>
                 <span class="text-xs font-bold text-slate-400 shrink-0">~3 phút</span>
               </button>
@@ -7799,12 +8059,21 @@
       const s = ui.session;
       if (!s || (s.type !== 'cards' && s.type !== 'srs_cards') || s.done || !s.flipped || !Number.isInteger(quality) || quality < 0 || quality > 3) return;
       const w = s.items[s.idx];
+      const lang = w.call ? w.lang : 'en';
+      const current = state.srsData[w.id];
+      if (w.call && current?.reviewedAt !== w.srs.reviewedAt) {
+        showMainPage('review');
+        showToast('Thẻ đã được cập nhật ở nơi khác. Bạn mở lại lịch ôn nhé.');
+        return;
+      }
+      if (w.call) stopAllSpeech();
+      const earnXp = !w.call || callSrs.due(current);
       updateSrsWord(w.id, quality);
-      if (quality >= 2) {
+      if (quality >= 2 && earnXp) {
         addXp(5);
-        window.EngStartEngagement?.record?.('correct', { lang: 'en' });
+        window.EngStartEngagement?.record?.('correct', { lang });
       } else {
-        window.EngStartEngagement?.record?.('action', { lang: 'en' });
+        window.EngStartEngagement?.record?.('action', { lang });
       }
 
       if (s.idx + 1 < s.items.length) {
@@ -7863,8 +8132,14 @@
       const speakSlowBtn = e.target.closest('[data-speak-slow]');
       if (speakSlowBtn) { e.stopPropagation(); speakText(speakSlowBtn.dataset.speakSlow, 0.65); return; }
 
+      const reviewAction = e.target.closest('[data-call-srs]');
+      if (reviewAction) { callSrs.action(reviewAction); return; }
       const mainNav = e.target.closest('[data-main-nav]');
-      if (mainNav) { showMainPage(mainNav.dataset.mainNav); return; }
+      if (mainNav) {
+        if (mainNav.dataset.mainNav === 'review' && state.mainNav === 'home') ui.reviewSubTab = 'srs';
+        showMainPage(mainNav.dataset.mainNav);
+        return;
+      }
       if (e.target.closest('#brand-home-btn')) { showMainPage('home'); return; }
 
       const trackBtn = e.target.closest('[data-track]');
@@ -7988,12 +8263,16 @@
       const startPlace = e.target.closest('[data-start-placement]'); if (startPlace) { startPlacementSession(startPlace.dataset.startPlacement); return; }
 
       // Exit Study / Zen
-      if (e.target.closest('#exit-study-btn') || e.target.closest('#exit-study-btn-2')) { if (window.EngStartRoadmaps?.returnFromStudy?.(ui.session)) return; showMainPage(['review', 'bank'].includes(state.mainNav) ? state.mainNav : 'roadmap'); return; }
+      if (e.target.closest('#exit-study-btn') || e.target.closest('#exit-study-btn-2')) { stopAllSpeech(); if (window.EngStartRoadmaps?.returnFromStudy?.(ui.session)) return; showMainPage(['review', 'bank'].includes(state.mainNav) ? state.mainNav : 'roadmap'); return; }
       if (e.target.closest('#toggle-zen-btn')) { setZenMode(!ui.zenMode); renderStudySession(); return; }
 
       // Flashcard actions
       const flBtn = e.target.closest('[data-front-lang]'); if (flBtn && ui.session) { const s = ui.session; if (s.frontLang !== flBtn.dataset.frontLang) { s.frontLang = flBtn.dataset.frontLang; s.flipped = false; s.hideExample = false; s.typedValue = ''; s.recallResult = null; s.hintLevel = 0; renderStudySession(); } return; }
-      if (e.target.closest('#card-flip-btn') && ui.session) { ui.session.flipped = !ui.session.flipped; renderStudySession(); return; }
+      if (e.target.closest('#card-flip-btn') && ui.session) {
+        if (ui.session.items[ui.session.idx]?.call) stopAllSpeech();
+        ui.session.flipped = !ui.session.flipped;
+        renderStudySession(); return;
+      }
       if (e.target.closest('#toggle-blank-btn') && ui.session) { ui.session.hideExample = !ui.session.hideExample; renderStudySession(); return; }
       if (e.target.closest('#card-hint-btn') && ui.session) { ui.session.hintLevel += 1; renderStudySession(); return; }
       if (e.target.closest('#card-check-recall-btn')) { checkCardRecall(); return; }
@@ -8233,6 +8512,7 @@
         if (ui.exFillChecked !== null) return;
         const inp = document.getElementById('ex-fill-input');
         const val = (inp ? inp.value : '').trim();
+        if (!val) { inp?.focus(); showToast('Bạn điền từ trước khi kiểm tra nhé.'); return; }
         ui.exFillInput = val;
         const cur = ui.exItems[ui.exIdx || 0];
         const ok = val.toLowerCase() === cur.answer.toLowerCase();
@@ -8360,7 +8640,7 @@
       }
       if (e.target.closest('#ipa-back-btn')) {
         stopIpaAudio(); stopIpaPracticeRecording();
-        stopIpaPracticeRecording();
+        if (_ipaRecUrl) { URL.revokeObjectURL(_ipaRecUrl); _ipaRecUrl = null; }
         ui.ipaPractice = null;
         ui.ipaDetailSym = null;
         _ipaAudioMessage='';_ipaAudioError=false;
@@ -8369,7 +8649,7 @@
       }
       if (e.target.closest('#ipa-practice-exit')) {
         stopIpaAudio(); stopIpaPracticeRecording();
-        stopIpaPracticeRecording();
+        if (_ipaRecUrl) { URL.revokeObjectURL(_ipaRecUrl); _ipaRecUrl = null; }
         ui.ipaPractice = null;
         renderAioPronunciationPage();
         return;
@@ -8463,6 +8743,7 @@
       const pronLangBtn = e.target.closest('[data-pron-lang]');
       if (pronLangBtn) {
         stopIpaAudio(); stopIpaPracticeRecording();
+        stopAllSpeech();
         ui.pronLang = pronLangBtn.dataset.pronLang;
         renderAioPronunciationPage();
         updateHeader();
@@ -8868,9 +9149,11 @@
         const ln = vid.lines[idx];
         if (ln) {
           ui.videoLineIdx = idx;
+          stopAllSpeech();
+          const token = _speechSeqToken;
           let count = 0;
           const playOnce = () => {
-            if (count >= 3) return;
+            if (token !== _speechSeqToken || count >= 3) return;
             count++;
             if (vid.lang === 'zh') speakChinese(ln.text);
             else speakText(ln.text);
@@ -9085,9 +9368,11 @@
       if (zhPlayDlg) {
         const d = ZH_DIALOGUES.find(x => x.id === zhPlayDlg.dataset.zhPlayDlg);
         if (d) {
+          stopAllSpeech();
+          const token = _speechSeqToken;
           let i = 0;
           const playNext = () => {
-            if (i >= d.lines.length) return;
+            if (token !== _speechSeqToken || i >= d.lines.length) return;
             const text = d.lines[i].zh; i += 1;
             if ('speechSynthesis' in window) {
               window.speechSynthesis.cancel();
@@ -9208,12 +9493,12 @@
 
       if (e.target.closest('#start-srs-due-btn')) {
         const { due } = getSrsBuckets();
-        startCardSession(null, due, `Ôn tập SRS (${due.length} từ đến hạn)`);
+        startCardSession(null, due, `Ôn tập SRS (${due.length} thẻ đến hạn)`);
         return;
       }
       if (e.target.closest('#start-srs-all-btn')) {
         const { due, learning, mastered } = getSrsBuckets();
-        startCardSession(null, [...due, ...learning, ...mastered], 'Ôn tập toàn bộ kho SRS');
+        startCardSession(null, [...due, ...learning, ...mastered].filter(w => !w.call), 'Ôn tập từ vựng');
         return;
       }
 
@@ -9384,6 +9669,10 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea') {
         if (e.key === 'Enter' && !e.isComposing && !window.NT_HALA_TUTOR && e.target.id === 'ai-chat-input') { e.preventDefault(); sendAiMessage(e.target.value); }
+        else if (e.key === 'Enter' && !e.isComposing && e.target.id === 'ex-fill-input') {
+          e.preventDefault();
+          document.getElementById('ex-fill-check-btn')?.click();
+        }
         else if (e.key === 'Enter' && e.target.id === 'card-recall-input') { e.preventDefault(); checkCardRecall(); }
         else if (e.key === 'Enter' && e.target.id === 'dictation-input') {
           e.preventDefault();
@@ -9398,8 +9687,13 @@
       if (!s || (s.type !== 'cards' && s.type !== 'srs_cards') || s.done || !page || page.classList.contains('hidden') || !page.getClientRects().length) return;
       const w = s.items[s.idx];
       if (!w) return;
+      if (w.call && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        if (s.flipped) (w.lang === 'zh' ? speakChinese : speakText)(w.en);
+        return;
+      }
       if ((e.key === 'a' || e.key === 'A') && (s.frontLang === 'en' || s.flipped)) { e.preventDefault(); speakText(w.en); }
-      else if (e.code === 'Space' && !e.target?.closest?.('button,summary,a')) { e.preventDefault(); s.flipped = !s.flipped; renderStudySession(); }
+      else if (e.code === 'Space' && !e.target?.closest?.('button,summary,a')) { e.preventDefault(); document.getElementById('card-flip-btn')?.click(); }
       else if (s.flipped && ['1', '2', '3', '4'].includes(e.key)) { e.preventDefault(); advanceCardWithSrs(Number(e.key) - 1); }
     });
 

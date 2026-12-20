@@ -83,7 +83,13 @@
   };
 
   let lang='en', audience='all', game=null, data=[], position=0, correct=0, hasAnswered=false, selected=null, matches=[], expectedAnswer='', sound=null;
-  let lastGame='quiz';
+  let lastGame='quiz', toneTimer;
+  function cancelTone() {
+    clearTimeout(toneTimer);
+    toneTimer = null;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelTone(); });
+  window.addEventListener('pagehide', cancelTone);
   const el=()=>document.getElementById('practice-lab-root');
   function save(){try{localStorage.setItem(KEY,JSON.stringify(stats));}catch(_){}}
   function allWords(){
@@ -111,7 +117,7 @@
     const max=Math.max(1,...days.map(x=>x.n));
     return `<div class="lab-week"><div><strong>Hoạt động 7 ngày gần đây</strong><p>Lượt hoàn thành theo ngày và tự cộng vào Nhiệm vụ ngày.</p></div><div class="lab-week-bars">${days.map(x=>`<div title="${x.n} lượt"><span>${x.n||''}</span><i style="height:${Math.max(8,Math.round(x.n/max*48))}px;opacity:${x.n?1:.23}"></i><small>${x.label}</small></div>`).join('')}</div></div>`;
   }
-  function home(){ game=null;position=0;correct=0;selected=null;matches=[];
+  function home(){ cancelTone(); game=null;position=0;correct=0;selected=null;matches=[];
     const count=allWords().length;
     ui(`${top()}<div class="lab-filter"><div><strong>Kho bài tập</strong> <span>${count} từ đang có</span></div>${lang==='en'?`<div class="lab-pills"><button data-lab-audience="all" class="${audience==='all'?'active':''}">Tất cả</button><button data-lab-audience="kids" class="${audience==='kids'?'active':''}">Trẻ em</button><button data-lab-audience="adult" class="${audience==='adult'?'active':''}">Người lớn</button></div>`:'<span>Tiếng Trung HSK · có thêm game Bắt 4 Thanh Điệu</span>'}</div>
     <div class="lab-grid">
@@ -155,6 +161,7 @@
   }
 
   function draw(){
+    cancelTone();
     hasAnswered=false;expectedAnswer='';
     if(game==='quiz')quiz();
     else if(game==='match')match();
@@ -170,7 +177,9 @@
     layout(`<div class="lab-question"><span>Nghe &amp; đoán thanh điệu ${position+1}/10</span><h3>🎧 Âm tiết: “${escapeHtml(item.base)}”</h3><p>Nghe kỹ độ lên xuống của giọng rồi chọn đúng thanh điệu (1–4)!</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="lab-listen" data-lab-action="listen">🔊 Nghe âm tiết</button><button type="button" class="lab-listen" data-lab-action="slow">🐢 Nghe chậm</button></div></div>
       <div class="lab-tone-grid">${TONE_META.map(t=>`<button type="button" class="lab-tone-btn" data-lab-tone="${t.tone}">${t.svg}<strong>${t.name}</strong><small>${t.desc}</small></button>`).join('')}</div>
       <div id="lab-feedback" aria-live="polite"></div>`);
-    setTimeout(()=>say(item.hanzi,'zh',0.9), 150);
+    toneTimer = setTimeout(() => {
+      if (!document.hidden && game==='tones' && data[position]===item && !el()?.closest('.hidden')) say(item.hanzi,'zh',0.9);
+    }, 150);
   }
 
   function fixmistake(){
@@ -198,6 +207,8 @@
 
   function respond(ok, extraHtml = ''){
     if(hasAnswered)return;hasAnswered=true;
+    cancelTone();
+    const undo=el()?.querySelector('[data-lab-action="undo"]');if(undo)undo.disabled=true;
     const gameLang = game==='tones' ? 'zh' : lang;
     if(ok){ correct++; window.EngStartEngagement?.record?.('correct', { lang: gameLang }); }
     else { window.EngStartEngagement?.record?.('wrong', { lang: gameLang }); }
@@ -239,6 +250,7 @@
   }
 
   function listen(){
+    cancelTone();
     if(game==='order')say(data[position].full);
     else if(game==='tones')say(data[position].hanzi,'zh',0.9);
     else if(game==='fixmistake')say(data[position].fix, lang);
@@ -288,13 +300,14 @@
     }
     else if(action==='next')next();
     else if(action==='next-group'){position++;if((position*5)>=data.length)finish();else draw();}
-    else if(action==='undo'&&game==='order')order();
+    else if(action==='undo'&&game==='order'&&!hasAnswered)order();
     else if(action==='check-order'&&game==='order'&&!hasAnswered){if(selected.length!==data[position].parts.length){const fb=document.getElementById('lab-feedback');if(fb)fb.textContent='Hãy chọn đủ các từ trước khi kiểm tra.';return;} const entered=lang==='zh'?selected.map(i=>data[position].parts[i]).join(''):selected.map(i=>data[position].parts[i]).join(' ');respond(tidy(entered)===tidy(expectedAnswer));}
   };
   document.addEventListener('click',e=>{const startBtn=e.target.closest('[data-lab-action^="start:"]');if(startBtn)lastGame=startBtn.dataset.labAction.split(':')[1];onClick(e);});
   document.addEventListener('submit',e=>{if(e.target.id!=='lab-dictation-form'||game!=='dictation'||hasAnswered)return;e.preventDefault();respond(tidy(document.getElementById('lab-type').value)===tidy(expectedAnswer));});
   window.EngStartPracticeLab={
     render: home,
+    leave: cancelTone,
     launch(kind, targetLang) {
       if (targetLang === 'en' || targetLang === 'zh') lang = targetLang;
       start(kind);
