@@ -74,15 +74,26 @@
     if (silentToast && typeof showToast === 'function') showToast(silentToast);
   }
 
+  let sample = null;
+  function stopSample() {
+    if (sample) {
+      sample.pause();
+      sample.removeAttribute('src');
+      sample = null;
+      window.speechSynthesis?.cancel();
+    }
+  }
   function playAccentSample(accent) {
+    stopSample();
     let lang = 'en-GB', sampleText = 'tomato';
     if (accent === 'us') { lang = 'en-US'; sampleText = 'tomato'; }
     else if (accent === 'cn') { lang = 'zh-CN'; sampleText = '你好，很高兴认识你'; }
     else if (accent === 'tw') { lang = 'zh-TW'; sampleText = '你好，很高興認識你'; }
     const url = '/api/tts?lang=' + encodeURIComponent(lang) + '&text=' + encodeURIComponent(sampleText);
     try {
-      const a = new Audio(url);
+      const a = sample = new Audio(url);
       a.play().catch(() => {
+        if (a !== sample) return;
         if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
           const u = new SpeechSynthesisUtterance(sampleText);
           u.lang = lang;
@@ -117,7 +128,7 @@
     const email = (typeof currentAuthUser !== 'undefined' && currentAuthUser && currentAuthUser.email) || '';
     const displayName = (prof.name && prof.name.trim()) || meta.full_name || meta.name || (email ? email.split('@')[0] : 'Nguyễn Thành');
     const customAvatar = prof.customAvatar || '';
-    const emojiAvatar = prof.emojiAvatar || '';
+    const emojiAvatar = prof.emojiAvatar || (!meta.avatar_url && !customAvatar ? '🦉' : '');
     const googleAvatar = meta.avatar_url || '';
     const inviteUrl = `${window.location.origin}/?invite=@${s.handle}&m=${s.inviteCode}`;
     const isSignedIn = Boolean(typeof currentAuthUser !== 'undefined' && currentAuthUser);
@@ -140,6 +151,8 @@
       avatarHtml = `<div class="w-14 h-14 rounded-full bg-emerald-700 text-white border-2 border-white shadow-sm flex items-center justify-center text-xl font-black shrink-0">${esc(displayName.charAt(0).toUpperCase())}</div>`;
     }
 
+    const frame = window.EngStartEngagement?.appearance?.().frame_id || 'none';
+    avatarHtml = `<div class="nt-profile-frame eg57-frame-${frame}">${avatarHtml}</div>`;
     const levels = [
       { code: 'A1', label: 'Người mới – gần như chưa biết gì' },
       { code: 'A2', label: 'Biết một số từ & câu đơn giản' },
@@ -196,7 +209,7 @@
                   <div>
                     <span class="ps45-label" style="margin-bottom:4px;">Hoặc chọn linh vật đại diện:</span>
                     <div class="ps45-avatar-presets">
-                      ${PRESET_AVATARS.map(em => `
+                      ${(window.EngStartEngagement?.availableMascots?.() || PRESET_AVATARS).map(em => `
                         <button type="button" data-ps="preset-avatar" data-val="${em}" class="ps45-preset-btn ${!customAvatar && emojiAvatar === em ? 'is-active' : ''}" title="Chọn ${em}">${em}</button>
                       `).join('')}
                     </div>
@@ -467,6 +480,10 @@
       const val = btn.dataset.val;
       const s = getSettings();
 
+      const field = { 'daily-min':'dailyMinutes', 'regen-invite':'inviteCode','zh-accent':'zhAccent',
+        'typing-sound':'typingSound','feed-mode':'feedMode',toggle:val }[act] || act;
+      if (['save-name','preset-avatar','clear-avatar'].includes(act)) touchProgress('profile');
+      else if (Object.hasOwn(DEFAULT_SETTINGS,field)) touchProgress('settings/' + field);
       if (act === 'back') {
         if (typeof showMainPage === 'function') showMainPage('home');
         return;
@@ -572,6 +589,7 @@
     container.addEventListener('change', e => {
       if (e.target.id === 'ps45-target-goal') {
         const s = getSettings();
+        touchProgress('settings/targetGoal');
         s.targetGoal = e.target.value;
         persist('Đã cập nhật mục tiêu: ' + s.targetGoal);
         render();
@@ -580,18 +598,22 @@
       if (e.target.id === 'ps45-avatar-file') {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
+        const epoch = accountEpoch;
         const reader = new FileReader();
         reader.onload = ev => {
           const img = new Image();
           img.onload = () => {
+            if (epoch !== accountEpoch) return;
             const canvas = document.createElement('canvas');
             const size = 180;
             canvas.width = size;
             canvas.height = size;
             const ctx = canvas.getContext('2d');
+            if (!ctx || !img.width || !img.height) return;
             const minSide = Math.min(img.width, img.height);
             ctx.drawImage(img, (img.width - minSide) / 2, (img.height - minSide) / 2, minSide, minSide, 0, 0, size, size);
             state.profile = state.profile || {};
+            touchProgress('profile');
             state.profile.customAvatar = canvas.toDataURL('image/jpeg', 0.82);
             state.profile.emojiAvatar = '';
             persist('Đã cập nhật ảnh đại diện!');
@@ -605,12 +627,16 @@
       if (e.target.id === 'ps45-import-file') {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
+        const epoch = accountEpoch;
         const reader = new FileReader();
         reader.onload = ev => {
           try {
             const parsed = JSON.parse(ev.target.result);
             if (!parsed || typeof parsed !== 'object') throw new Error('Invalid');
-            Object.assign(state, parsed);
+            if (epoch !== accountEpoch || Array.isArray(parsed)) return;
+            const resetAt = state.resetAt || 0;
+            Object.assign(state, parsed, { resetAt });
+            state.notebook = notebookText(state.notebook);
             persist('Đã khôi phục tiến độ từ file JSON!');
             render();
           } catch (err) {
@@ -626,6 +652,7 @@
         const clean = sanitizeHandle(e.target.value);
         if (clean !== e.target.value) e.target.value = clean;
         const s = getSettings();
+        touchProgress('settings/handle');
         s.handle = clean || 'hocvien';
         const lenEl = document.getElementById('ps45-handle-len');
         if (lenEl) lenEl.textContent = clean.length + '/20';
@@ -642,7 +669,12 @@
       render();
       bindEvents();
     },
-    applyAppearance
+    applyAppearance, stopSample,
+    syncStatus(status) {
+      const desc = document.getElementById('ps45-sync-status');
+      if (desc) desc.textContent = ({ saving:'Đang đồng bộ…', synced:'✓ Đã đồng bộ đám mây',
+        error:'Chưa đồng bộ được. Kiểm tra kết nối mạng.' })[status] || 'Đã lưu trên máy';
+    }
   };
 
   if (document.readyState === 'loading') {

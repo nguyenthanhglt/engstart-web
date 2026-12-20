@@ -1,11 +1,8 @@
 // Vercel Serverless Function v67: /api/tts
 // - mode=ipa / ipa-word / word: Giữ nguyên tuyệt đối chuẩn IPA & từ điển UK/US
-// - mode=hala:
-//   * Persona 'sarcastic' (Thầy Adam): Ưu tiên ElevenLabs Adam thật (nếu có ELEVENLABS_API_KEY) -> Gemini TTS nam trầm 'Charon' (nếu có GEMINI_API_KEY) -> Google TTS song song Promise.all (kèm header X-Voice-Gender để client tự chuyển giọng Nam Adam siêu mượt)
-//   * Persona 'drama' / 'gentle': Gemini TTS nữ biểu cảm ('Leda'/'Aoede') -> Google TTS song song Promise.all
+// - mode=hala: Giọng gọi thoại tự nhiên (Gemini TTS có cooldown chống đơ + không đọc nhầm prompt + Google TTS nối chunk mượt không cắt cụt ở 200 ký tự)
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-const ELEVENLABS_ADAM_VOICE_ID = 'pNInz6obpgDQGcFmaJgB';
 
 async function fetchWikimediaMp3(filename, signal) {
   const clean = String(filename || '').replace(/[^a-zA-Z0-9._-]/g, '');
@@ -58,11 +55,11 @@ async function fetchIpaDictionaryWordMp3(word, lang, signal) {
   return Buffer.from(await ar.arrayBuffer());
 }
 
-async function fetchDictionaryWordMp3(word, lang) {
+async function fetchDictionaryWordMp3(word, lang, signal) {
   const w = String(word || '').toLowerCase().replace(/[^a-z'-]/g, '').trim();
   if (!w || w.includes(' ')) return null;
   const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`, {
-    headers: { 'User-Agent': UA }
+    signal, headers: { 'User-Agent': UA }
   });
   if (!r.ok) return null;
   const entries = await r.json();
@@ -79,64 +76,62 @@ async function fetchDictionaryWordMp3(word, lang) {
   const wantUk = String(lang || '').toLowerCase().includes('gb') || String(lang || '').toLowerCase().includes('uk');
   let chosen = urls.find(u => wantUk ? /-uk\.mp3/i.test(u) : /-us\.mp3/i.test(u));
   if (!chosen) chosen = urls.find(u => /\.mp3$/i.test(u)) || urls[0];
-  const ar = await fetch(chosen, { headers: { 'User-Agent': UA } });
+  const ar = await fetch(chosen, { signal, headers: { 'User-Agent': UA } });
   if (!ar.ok) return null;
   return { buf: Buffer.from(await ar.arrayBuffer()), ct: 'audio/mpeg' };
 }
 
 function splitForGoogleTts(text, maxLen = 175) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return [];
-  if (clean.length <= maxLen) return [clean];
-  const parts = clean.split(/(?<=[.!?;:。！？,，])\s*/).filter(Boolean);
+  // Index Unicode code points. Prefer a sentence, then a word, then a hard cut.
+  const chars = Array.from(String(text || '').replace(/\s+/g, ' ').trim());
   const chunks = [];
-  let cur = '';
-  for (const p of parts) {
-    const joined = cur ? `${cur} ${p}` : p;
-    if (joined.length <= maxLen) {
-      cur = joined;
-    } else {
-      if (cur) chunks.push(cur);
-      if (p.length <= maxLen) cur = p;
-      else {
-        for (let i = 0; i < p.length; i += maxLen) chunks.push(p.slice(i, i + maxLen));
-        cur = '';
+  for (let start = 0; start < chars.length;) {
+    let end = Math.min(start + maxLen, chars.length);
+    if (end < chars.length) {
+      for (const boundary of [/[.!?;:。！？,，]/, /\s/]) {
+        let pos = end;
+        while (pos > start + maxLen / 2 && !boundary.test(chars[pos - 1])) pos--;
+        if (pos > start + maxLen / 2) { end = pos; break; }
       }
     }
+    const chunk = chars.slice(start, end).join('').trim();
+    if (chunk) chunks.push(chunk);
+    start = end;
   }
-  if (cur) chunks.push(cur);
-  return chunks.slice(0, 4);
+  return chunks;
 }
 
-async function fetchGoogleTtsSingle(text, lang) {
+async function fetchGoogleTtsSingle(text, lang, signal) {
   const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(text)}`;
   const r = await fetch(url, {
-    headers: { 'User-Agent': UA, 'Referer': 'https://translate.google.com/' }
+    signal, headers: { 'User-Agent': UA, Referer: 'https://translate.google.com/' }
   });
-  if (!r.ok) return null;
-  return Buffer.from(await r.arrayBuffer());
+  if (!r.ok || /text\/|json/i.test(r.headers.get('content-type') || '')) throw new Error('No speech');
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length < 100 || (buf.toString('ascii', 0, 3) !== 'ID3' &&
+      !(buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0))) throw new Error('Invalid MP3');
+  return buf;
 }
 
-// Parallel chunk fetch for 3x faster multi-sentence TTS without stutter
 async function fetchGoogleTtsMp3(text, lang) {
-  const chunks = splitForGoogleTts(text, 175);
+  const chunks = splitForGoogleTts(text);
   if (!chunks.length) return null;
-  const bufs = await Promise.all(chunks.map(c => fetchGoogleTtsSingle(c, lang)));
-  if (bufs.some(b => !b)) return null;
-  return { buf: Buffer.concat(bufs), ct: 'audio/mpeg', gender: 'female', engine: 'google' };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3850);
+  try {
+    // Parallel requests with one deadline. Promise.all keeps the original order.
+    const bufs = await Promise.all(chunks.map(c => fetchGoogleTtsSingle(c, lang, controller.signal)));
+    return { buf: Buffer.concat(bufs), ct: 'audio/mpeg' };
+  } catch {
+    controller.abort();
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 const HALA_TTS_CACHE = new Map();
 let geminiTtsCooldownUntil = 0;
-let elevenCooldownUntil = 0;
-
-function putHalaCache(key, audio) {
-  if (HALA_TTS_CACHE.size >= 60) {
-    const firstKey = HALA_TTS_CACHE.keys().next().value;
-    if (firstKey) HALA_TTS_CACHE.delete(firstKey);
-  }
-  HALA_TTS_CACHE.set(key, { audio, at: Date.now() });
-}
 
 function pcmToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
   const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
@@ -159,58 +154,15 @@ function pcmToWavBuffer(pcmBuf, sampleRate = 24000, numChannels = 1, bitsPerSamp
   return Buffer.concat([header, pcmBuf]);
 }
 
-// Priority 1 for Sarcastic Adam persona: Authentic ElevenLabs Adam voice (supports VI, EN, ZH with eleven_flash_v2_5!)
-async function fetchElevenLabsAdamTts(text) {
-  const key = (process.env.ELEVENLABS_API_KEY || '').trim();
-  if (!key || Date.now() < elevenCooldownUntil) return null;
-  const trimmed = String(text || '').trim();
-  if (!trimmed) return null;
-  const voiceId = (process.env.ELEVENLABS_ADAM_VOICE_ID || ELEVENLABS_ADAM_VOICE_ID).trim();
-  const cacheKey = `11adam|${trimmed}`;
-  const cached = HALA_TTS_CACHE.get(cacheKey);
-  if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6500);
-  try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'xi-api-key': key,
-        'Content-Type': 'application/json',
-        'Accept': 'audio/mpeg'
-      },
-      body: JSON.stringify({
-        text: trimmed,
-        model_id: 'eleven_flash_v2_5',
-        voice_settings: { stability: 0.42, similarity_boost: 0.78, style: 0.35, use_speaker_boost: true }
-      })
-    });
-    if (!r.ok) {
-      if (r.status === 401 || r.status === 402 || r.status === 429) elevenCooldownUntil = Date.now() + 120 * 1000;
-      return null;
-    }
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length < 256) return null;
-    const audio = { buf, ct: 'audio/mpeg', gender: 'male', engine: 'elevenlabs-adam' };
-    putHalaCache(cacheKey, audio);
-    return audio;
-  } catch (e) {
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey || Date.now() < geminiTtsCooldownUntil) return null;
+  if (!apiKey) return null;
+  if (Date.now() < geminiTtsCooldownUntil) return null;
 
+  // Keep ultra-short single words snappy via fast TTS instead of burning Gemini TTS RPM or misreading prompts
   const trimmed = String(text || '').trim();
   if (trimmed.length < 4) return null;
 
-  const isAdam = personaId === 'sarcastic';
   const cacheKey = `${lang}|${personaId}|${trimmed}`;
   const cached = HALA_TTS_CACHE.get(cacheKey);
   if (cached && Date.now() - cached.at < 3600 * 1000) return cached.audio;
@@ -219,25 +171,24 @@ async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
   const isVi = /^vi/i.test(lang);
   const isUk = /gb|uk/i.test(lang);
 
-  // Adam (sarcastic) uses deep, witty male voice 'Charon' across VI / EN / ZH!
-  const voiceName = isAdam
-    ? 'Charon'
-    : (isZh
-        ? (personaId === 'gentle' ? 'Aoede' : 'Zephyr')
-        : (isVi ? 'Aoede' : (personaId === 'drama' ? 'Puck' : 'Leda')));
+  // Pick a distinct, consistently warm voice per language/persona
+  const voiceName = isZh
+    ? (personaId === 'gentle' ? 'Aoede' : 'Zephyr')
+    : (isVi ? 'Aoede' : (personaId === 'drama' ? 'Puck' : 'Leda'));
 
-  const toneDesc = isAdam
-    ? 'deep-voiced, witty, cheeky, playfully sarcastic male friend named Adam with expressive deadpan humor'
-    : (personaId === 'drama'
-        ? 'lively, playful, upbeat, warm female friend'
-        : 'gentle, calm, patient, encouraging female tutor');
-
+  // IMPORTANT: Never prepend Vietnamese prose instructions directly before text (Gemini TTS may speak the instruction aloud!).
+  // Use strict systemInstruction + clean transcript text only.
+  const toneDesc = personaId === 'drama'
+    ? 'lively, playful, upbeat, warm friend'
+    : (personaId === 'gentle'
+        ? 'gentle, calm, patient, encouraging tutor'
+        : 'cheeky, witty, playfully sarcastic and teasing close friend with expressive lively intonation');
   const langLabel = isZh
     ? (/tw/i.test(lang) ? 'Taiwan Mandarin Chinese' : 'Standard Mandarin Chinese')
-    : (isVi ? 'natural Vietnamese' : `${isUk ? 'British' : 'American'} English`);
+    : (isVi ? 'natural Southern/Northern Vietnamese' : `${isUk ? 'British' : 'American'} English`);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7000);
+  const timeout = setTimeout(() => controller.abort(), 4400);
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
     const r = await fetch(url, {
@@ -262,6 +213,7 @@ async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
       })
     });
     if (!r.ok) {
+      // Back off on 429 / 403 / 404 so subsequent turns fall back instantly instead of waiting every time
       if (r.status === 429 || r.status === 403 || r.status === 404) {
         geminiTtsCooldownUntil = Date.now() + 90 * 1000;
       }
@@ -272,6 +224,7 @@ async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
     if (!part) return null;
     const rawBuf = Buffer.from(part.inlineData.data, 'base64');
     const mime = String(part.inlineData.mimeType || 'audio/L16;rate=24000');
+    if (rawBuf.length < 100 || !/^audio\/(L16|pcm|wav|mpeg|mp3|ogg)(;|$)/i.test(mime)) return null;
     let outBuf = rawBuf;
     let outCt = mime;
     if (/audio\/L16|audio\/pcm/i.test(mime)) {
@@ -280,10 +233,15 @@ async function fetchGeminiHalaTts(text, lang, personaId = 'sarcastic') {
       outBuf = pcmToWavBuffer(rawBuf, sampleRate, 1, 16);
       outCt = 'audio/wav';
     }
-    const audio = { buf: outBuf, ct: outCt, gender: isAdam ? 'male' : 'female', engine: isAdam ? 'gemini-adam' : 'gemini' };
-    putHalaCache(cacheKey, audio);
+    const audio = { buf: outBuf, ct: outCt };
+    if (HALA_TTS_CACHE.size >= 60) {
+      const firstKey = HALA_TTS_CACHE.keys().next().value;
+      if (firstKey) HALA_TTS_CACHE.delete(firstKey);
+    }
+    HALA_TTS_CACHE.set(cacheKey, { audio, at: Date.now() });
     return audio;
   } catch (e) {
+    if (controller.signal.aborted) geminiTtsCooldownUntil = Date.now() + 30000;
     return null;
   } finally {
     clearTimeout(timeout);
@@ -294,7 +252,6 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Gender, X-Voice-Engine');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   const body = req.method === 'POST'
@@ -305,11 +262,12 @@ module.exports = async function handler(req, res) {
   const mode = String(q.mode || body.mode || '').trim();
   const file = String(q.file || body.file || '').trim();
   const maxTextLen = mode === 'hala' ? 450 : 240;
-  const text = String(q.text || body.text || '').trim().slice(0, maxTextLen);
+  const text = Array.from(String(q.text || body.text || '').trim()).slice(0, maxTextLen).join('');
   const lang = String(q.lang || body.lang || 'en-GB').trim();
   const persona = String(q.persona || body.persona || 'sarcastic').trim();
 
   try {
+    // IPA requests are terminal: never substitute a word or generated speech.
     if (mode === 'ipa') {
       if (!file) return res.status(400).end('Missing IPA file');
       const controller = new AbortController();
@@ -351,6 +309,7 @@ module.exports = async function handler(req, res) {
           }
         }
       } catch (e) {
+        // Fall through to exact-accent MP3 TTS below
       } finally {
         clearTimeout(timeout);
       }
@@ -366,38 +325,26 @@ module.exports = async function handler(req, res) {
     if (!text) return res.status(400).end('Missing text');
 
     if (mode === 'hala') {
-      if (persona === 'sarcastic') {
-        const adam11 = await fetchElevenLabsAdamTts(text);
-        if (adam11) {
-          res.setHeader('Content-Type', adam11.ct);
-          res.setHeader('X-Voice-Gender', adam11.gender);
-          res.setHeader('X-Voice-Engine', adam11.engine);
-          res.setHeader('Cache-Control', 'public, max-age=86400');
-          return res.status(200).send(adam11.buf);
-        }
-      }
+      res.setHeader('Cache-Control', 'private, no-store');
       const halaAudio = await fetchGeminiHalaTts(text, lang, persona);
       if (halaAudio) {
         res.setHeader('Content-Type', halaAudio.ct);
-        res.setHeader('X-Voice-Gender', halaAudio.gender);
-        res.setHeader('X-Voice-Engine', halaAudio.engine);
-        res.setHeader('Cache-Control', 'public, max-age=86400');
         return res.status(200).send(halaAudio.buf);
       }
       const fallbackAudio = await fetchGoogleTtsMp3(text, lang);
       if (fallbackAudio) {
         res.setHeader('Content-Type', fallbackAudio.ct);
-        res.setHeader('X-Voice-Gender', fallbackAudio.gender);
-        res.setHeader('X-Voice-Engine', fallbackAudio.engine);
-        res.setHeader('Cache-Control', 'public, max-age=86400');
         return res.status(200).send(fallbackAudio.buf);
       }
-      return res.status(502).end('Hala TTS upstream failed');
+      return res.status(502).end('Nguyễn Thành AI chưa phát được âm thanh');
     }
 
     const isSingleEnWord = (mode === 'word' || /^[a-zA-Z'-]{1,28}$/.test(text)) && lang.toLowerCase().startsWith('en');
     if (isSingleEnWord) {
-      const dictAudio = await fetchDictionaryWordMp3(text, lang);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4200);
+      const dictAudio = await fetchDictionaryWordMp3(text, lang, controller.signal)
+        .catch(() => null).finally(() => clearTimeout(timer));
       if (dictAudio) {
         res.setHeader('Content-Type', dictAudio.ct);
         res.setHeader('Cache-Control', 'public, max-age=604800');

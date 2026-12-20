@@ -148,9 +148,15 @@
     if (!Number.isFinite(eg.spentXp)) eg.spentXp = 0;
     if (!Number.isFinite(eg.streakShields)) eg.streakShields = 0;
     const today = todayKey();
+    if (state.todayDate !== today) {
+      state.todayDate = today;
+      state.todayXp = 0;
+      state.todayXpParts = {};
+    }
     if (!eg.daily || eg.daily.date !== today) {
       eg.daily = { date: today, xp: state.todayXp || 0, actions: 0, games: 0, langs: [], chestClaimed: false };
     }
+    if (!Array.isArray(eg.daily.langs)) eg.daily.langs = [];
     if (state.todayXp > 0 && !(eg.activityDays[today] > 0)) {
       eg.activityDays[today] = state.todayXp;
     }
@@ -206,13 +212,14 @@
       eg.daily.langs.push(meta.lang);
     }
     if (kind === 'xp') {
-      const amt = Number(meta.amount) || 0;
-      eg.daily.xp = Math.max(state.todayXp || 0, (eg.daily.xp || 0) + amt);
-      eg.activityDays[today] = Math.max(state.todayXp || 0, (eg.activityDays[today] || 0) + amt);
+      // recordDailyActivity has already added this award to the total.
+      eg.daily.xp = state.todayXp || 0;
+      eg.activityDays[today] = eg.daily.xp;
     }
     if (kind === 'correct') {
       sessionCombo += 1;
       eg.daily.actions = (eg.daily.actions || 0) + 1;
+      bumpPart(eg.daily, 'actionsParts', 1);
       eg.maxCombo = Math.max(eg.maxCombo || 0, sessionCombo);
       playCorrectSfx(sessionCombo);
       if (sessionCombo >= 3) {
@@ -226,9 +233,11 @@
     }
     if (kind === 'action') {
       eg.daily.actions = (eg.daily.actions || 0) + 1;
+      bumpPart(eg.daily, 'actionsParts', 1);
     }
     if (kind === 'game') {
       eg.daily.games = (eg.daily.games || 0) + 1;
+      bumpPart(eg.daily, 'gamesParts', 1);
       if (meta.game === 'tones') eg.toneBest = Math.max(eg.toneBest || 0, Number(meta.score) || 0);
       if (meta.game === 'fixmistake') eg.bugFixBest = Math.max(eg.bugFixBest || 0, Number(meta.score) || 0);
       playCelebrateSfx();
@@ -236,6 +245,7 @@
     if (kind === 'quick_done') {
       eg.quickRuns = (eg.quickRuns || 0) + 1;
       eg.daily.games = (eg.daily.games || 0) + 1;
+      bumpPart(eg.daily, 'gamesParts', 1);
       playCelebrateSfx();
     }
     evaluateBadges(false);
@@ -261,7 +271,7 @@
       {
         id: 'q_act',
         icon: '🎯',
-        title: 'Trả lời đúng 5 câu (Bài tập / Gõ câu / Thẻ)',
+        title: 'Hoàn thành 5 lượt luyện tập hoặc hội thoại',
         sub: 'Duy trì phản xạ mỗi ngày không bị quên',
         cur: Math.min(5, acts),
         max: 5,
@@ -423,6 +433,21 @@
     return [...MASCOTS, ...extras];
   }
 
+  const allMascots = [...MASCOTS.map((emoji,i) => ({ emoji, id: 'base' + i })), ...RARE_MASCOTS];
+  function appearance() {
+    const mascot = allMascots.find(m => m.emoji === state.profile?.emojiAvatar) || allMascots[0];
+    const frame = AVATAR_FRAMES.find(f => f.id === state.engage?.avatarFrame);
+    return { mascot_id: mascot.id, frame_id: frame?.id || 'none' };
+  }
+  function renderMascot(info = {}, className = '') {
+    const m = allMascots.find(m => m.id === info.mascot_id);
+    const f = AVATAR_FRAMES.find(f => f.id === info.frame_id) || AVATAR_FRAMES[0];
+    return `<span role="img" aria-label="${esc(m?.name || m?.emoji || 'Học viên')} · ${esc(f.name)}" class="nt-mascot ${esc(className)} eg57-frame-${f.id}">${m?.emoji || '👤'}</span>`;
+  }
+  function itemCost(eg) {
+    const sum = (catalog, owned) => catalog.reduce((n,it) => n + (owned?.includes(it.id) ? it.cost : 0),0);
+    return sum(PAPER_THEMES,eg.ownedThemes) + sum(RARE_MASCOTS,eg.ownedMascots) + sum(AVATAR_FRAMES,eg.ownedFrames);
+  }
   let shopOpen = false;
 
   function renderShopModal() {
@@ -562,7 +587,7 @@
     const customName = (state.profile && state.profile.name && state.profile.name.trim()) || '';
     const meta = (typeof currentAuthUser !== 'undefined' && currentAuthUser && currentAuthUser.user_metadata) || {};
     const displayName = customName || meta.full_name || meta.name || 'Nguyễn Thành';
-    const mascot = (state.profile && state.profile.emojiAvatar) || '🦉';
+    const mascot = allMascots.find(m => m.id === appearance().mascot_id).emoji;
     const availMascots = getAvailableMascots(eg);
     const bilingual = Array.isArray(eg?.daily?.langs) && eg.daily.langs.includes('en') && eg.daily.langs.includes('zh');
     const speech = getMascotSpeech(eg);
@@ -966,6 +991,7 @@
         if (eg.streakShields >= MAX_SHIELDS || getWalletXp() < SHIELD_COST) return;
         eg.spentXp += SHIELD_COST;
         eg.streakShields += 1;
+        touchProgress('streakShields');
         playChestSfx();
         if (typeof saveState === 'function') saveState();
         if (typeof showToast === 'function') showToast(`🛡️ Đã đổi 1 Khiên bảo vệ chuỗi! (Hiện có ${eg.streakShields}/${MAX_SHIELDS})`);
@@ -981,6 +1007,8 @@
         state.profile = state.profile || {};
         state.profile.emojiAvatar = item.emoji;
         state.profile.customAvatar = '';
+        touchProgress('profile');
+        updateHeader();
         playChestSfx();
         if (typeof confetti === 'function') try { confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } }); } catch (_) {}
         if (typeof saveState === 'function') saveState();
@@ -995,6 +1023,8 @@
         state.profile = state.profile || {};
         state.profile.emojiAvatar = item.emoji;
         state.profile.customAvatar = '';
+        touchProgress('profile');
+        updateHeader();
         playCorrectSfx(2);
         if (typeof saveState === 'function') saveState();
         renderShopModal();
@@ -1007,6 +1037,7 @@
         eg.spentXp += item.cost;
         eg.ownedThemes.push(item.id);
         eg.paperTheme = item.id;
+        touchProgress('paperTheme');
         applyPaperTheme();
         playChestSfx();
         if (typeof saveState === 'function') saveState();
@@ -1018,6 +1049,7 @@
         const item = PAPER_THEMES.find(t => t.id === sBtn.dataset.id);
         if (!item || (item.cost > 0 && !eg.ownedThemes.includes(item.id))) return;
         eg.paperTheme = item.id;
+        touchProgress('paperTheme');
         applyPaperTheme();
         playCorrectSfx(1);
         if (typeof saveState === 'function') saveState();
@@ -1030,6 +1062,8 @@
         eg.spentXp += item.cost;
         eg.ownedFrames.push(item.id);
         eg.avatarFrame = item.id;
+        touchProgress('avatarFrame');
+        updateHeader();
         playChestSfx();
         if (typeof saveState === 'function') saveState();
         if (typeof showToast === 'function') showToast(`🎀 Đã mở khóa & đeo khung ${item.name}!`);
@@ -1041,6 +1075,8 @@
         const item = AVATAR_FRAMES.find(f => f.id === sBtn.dataset.id);
         if (!item || (item.cost > 0 && !eg.ownedFrames.includes(item.id))) return;
         eg.avatarFrame = item.id;
+        touchProgress('avatarFrame');
+        updateHeader();
         playCorrectSfx(1);
         if (typeof saveState === 'function') saveState();
         renderShopModal();
@@ -1063,6 +1099,8 @@
         state.profile = state.profile || {};
         state.profile.emojiAvatar = egBtn.dataset.val;
         state.profile.customAvatar = '';
+        touchProgress('profile');
+        updateHeader();
         if (typeof saveState === 'function') saveState();
         playTone(659.25, 0, 0.12, 'triangle', 0.07);
         renderHomeEnhanced();
@@ -1104,7 +1142,7 @@
       if (typeof confetti === 'function') {
         try { confetti({ particleCount: 95, spread: 80, origin: { y: 0.65 } }); } catch (_) {}
       }
-      if (typeof addXp === 'function') addXp(30, '🎁 Mở Rương thưởng ngày thành công! (+30 XP)');
+      if (typeof addXp === 'function') addXp(30, '🎁 Mở Rương thưởng ngày thành công! (+30 XP)', 'chest/' + todayKey());
       evaluateBadges(false);
       renderHomeEnhanced();
       return;
@@ -1121,6 +1159,8 @@
   });
 
   window.EngStartEngagement = {
+    appearance, renderMascot, itemCost,
+    availableMascots: () => getAvailableMascots(ensureEngage()),
     renderHome: renderHomeEnhanced,
     record: recordEvent,
     playCorrect: playCorrectSfx,

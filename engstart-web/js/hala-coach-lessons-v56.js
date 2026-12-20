@@ -1,4 +1,4 @@
-/* ==================== HALA RABBIT GUIDED SPEAKING LESSONS (v56 — EN & ZH) ==================== */
+/* ==================== NGUYỄN THÀNH AI GUIDED SPEAKING LESSONS (v56 — EN & ZH) ==================== */
 window.HALA_COACH_LESSONS = {
   en: [
     {
@@ -209,7 +209,7 @@ window.HALA_COACH_LESSONS = {
           target: 'Speaking English is challenging, but really fun!',
           ipa: '/ˈspiːkɪŋ ˈɪŋɡlɪʃ ɪz ˈtʃælɪndʒɪŋ bʌt ˈrɪəli fʌn/',
           vi: 'Nói tiếng Anh có chút thử thách, nhưng mà rất vui!',
-          introVi: 'Mẹo nâng cấp từ vựng đúng chuẩn Hala Rabbit nè! Thay vì lúc nào cũng dùng "very hard", bạn đổi sang từ "challenging" nghe vừa tích cực vừa sang hẳn lên:',
+          introVi: 'Cô Sarah mách bạn một cách nói tự nhiên hơn nhé! Thay vì lúc nào cũng dùng "very hard", bạn đổi sang từ "challenging" nghe vừa tích cực vừa sang hẳn lên:',
           afterModelVi: 'Chữ "challenging" nhấn âm đầu "CHA", đọc là "cha-lần-dinh" nhé! Giờ bạn bấm Micro nói thử cô nghe nào!',
           pronTip: 'Nhấn mạnh âm 1 của "CHAL-len-ging", nối nhẹ "English is".',
           focusWords: [
@@ -371,7 +371,7 @@ window.HALA_COACH_LESSONS = {
           target: '我要一杯珍珠奶茶。',
           pinyin: 'Wǒ yào yì bēi zhēnzhū nǎichá.',
           vi: 'Cho mình một ly trà sữa trân châu.',
-          introVi: 'Chào bạn! Hôm nay Thỏ Tiểu Mỹ dạy bạn đi gọi trà sữa ở Trung Quốc nhé! Người mới hay quên lượng từ "bēi" nghĩa là cái ly lắm. Bạn nghe cô đọc mẫu nè:',
+          introVi: 'Chào bạn! Hôm nay cô Tiểu Mỹ dạy bạn đi gọi trà sữa ở Trung Quốc nhé! Người mới hay quên lượng từ "bēi" nghĩa là cái ly lắm. Bạn nghe cô đọc mẫu nè:',
           afterModelVi: 'Chú ý "yì bēi" đọc thanh 4 xuống giọng rồi thanh 1 ngang cao nha! Giờ bạn bấm Micro nói thử cho cô nghe nào!',
           pronTip: 'Biến điệu 一 (yī → yì) trước thanh 1 杯 (bēi); nhớ đủ lượng từ 杯.',
           focusWords: [
@@ -428,7 +428,7 @@ window.HALA_COACH_LESSONS = {
             { word: '支付', tipVi: '支付 (zhīfù) cong lưỡi chữ zhī rồi dứt khoát chữ fù nha!' }
           ],
           commonMistakes: [],
-          praiseVi: 'Hoàn hảo! Bạn đã tốt nghiệp khóa gọi trà sữa bằng tiếng Trung cùng Thỏ Tiểu Mỹ rồi!'
+          praiseVi: 'Hoàn hảo! Bạn đã tốt nghiệp khóa gọi trà sữa bằng tiếng Trung cùng cô Tiểu Mỹ rồi!'
         }
       ]
     },
@@ -538,7 +538,7 @@ window.HALA_COACH_LESSONS = {
           pinyin: 'Zhè jiàn yīfu tài guì le, kěyǐ piányi yìdiǎn ma?',
           vi: 'Cái áo này đắt quá, có thể rẻ hơn chút không?',
           introVi: 'Câu này đi mua sắm ở Trung Quốc siêu đỉnh! Nhớ lượng từ quần áo là "jiàn" và chữ "rẻ" đọc là "piányi" chứ không phải "biànyi" nhé! Nghe cô đọc mẫu nào:',
-          afterModelVi: 'Bật hơi mạnh ở chữ "tài" và chữ "pián" nhé! Bấm Micro thử mặc cả với Thỏ Tiểu Mỹ xem nào!',
+          afterModelVi: 'Bật hơi mạnh ở chữ "tài" và chữ "pián" nhé! Bấm Micro thử mặc cả với cô Tiểu Mỹ xem nào!',
           pronTip: '便宜 đọc piányi (rẻ, bật hơi p), lượng từ áo là 件 (jiàn).',
           focusWords: [
             { word: '件', tipVi: 'chữ 件 (jiàn) là lượng từ của áo, nhớ đừng quên giữa 这 và 衣服 nhé!' },

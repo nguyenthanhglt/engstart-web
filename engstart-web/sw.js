@@ -2,13 +2,13 @@
 const CACHE_NAME = 'nt-engstart-pwa-v67';
 
 self.addEventListener('install', event => {
-  self.skipWaiting();
+  event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k.startsWith('nt-engstart-pwa-') && k !== CACHE_NAME).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -24,16 +24,22 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_vercel/')) return;
 
-  // Network-first for HTML/JS/CSS; fall back to cache if offline
-  event.respondWith(
-    fetch(req)
-      .then(res => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then(c => c.put(req, clone)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() => caches.match(req).then(cached => cached || new Response('Offline', { status: 503, statusText: 'Offline' })))
-  );
+  // Keep range requests, user-supplied URLs and private responses out of the cache.
+  if (req.headers.has('range') || req.headers.has('authorization')) return;
+  const page = req.mode === 'navigate' && ['/', '/index.html', '/index'].includes(url.pathname);
+  if (!page && !/^\/(js|css|assets)\//.test(url.pathname) && url.pathname !== '/manifest.json') return;
+  if (page && url.search) return;
+  const requestKey = page ? '/' : req;
+  const result = fetch(req, { cache: page ? 'no-cache' : 'default' });
+  event.waitUntil(result.then(res => {
+    if (res.status === 200 && res.type === 'basic' && !res.redirected &&
+        !/private|no-store/i.test(res.headers.get('Cache-Control') || '')) {
+      const copy = res.clone();
+      return caches.open(CACHE_NAME).then(cache => cache.put(requestKey, copy));
+    }
+  }).catch(() => {}));
+  event.respondWith(result.catch(async () => {
+    const cache = await caches.open(CACHE_NAME);
+    return (await cache.match(requestKey)) || new Response('Bạn đang ngoại tuyến.', { status: 503 });
+  }));
 });

@@ -1,6 +1,11 @@
 // ==================== PERSISTED STATE ====================
     const STORAGE_KEY = 'engstart_pro_v3';
-    const TODAY_STR = () => new Date().toISOString().slice(0, 10);
+    let progressKey = STORAGE_KEY;
+    let saveRevision = 0;
+    const TODAY_STR = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    };
     const DAY_MS = 24 * 60 * 60 * 1000;
 
     const DEFAULT_STATE = {
@@ -38,7 +43,7 @@
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(progressKey);
         if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
         const p = JSON.parse(raw);
         const merged = {
@@ -52,7 +57,9 @@
           profile: p.profile && typeof p.profile === 'object' ? p.profile : { name: '', email: '' },
           supabase: p.supabase && typeof p.supabase === 'object' ? p.supabase : { url: '', key: '', lastSynced: null }
         };
+        merged.notebook = notebookText(merged.notebook);
         if (merged.todayDate !== TODAY_STR()) {
+          merged.todayXpParts = {};
           merged.todayDate = TODAY_STR();
           merged.todayXp = 0;
         }
@@ -82,17 +89,22 @@
 
     function scheduleCloudSave() {
       if (!sbClient || !currentAuthUser) return;
-      cloudSyncStatus = 'saving';
-      renderAuthPanel();
-      if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
-      cloudSaveTimer = setTimeout(async () => {
-        await pushProgressToCloud(true);
+      setSyncStatus('saving');
+      clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = setTimeout(() => {
+        cloudSaveTimer = null;
+        pushProgressToCloud(true);
       }, 1200);
     }
 
+    function persistLocal() {
+      try { localStorage.setItem(progressKey, JSON.stringify(state)); }
+      catch (_) { showToast('Không lưu được trên máy. Kiểm tra dung lượng và sao lưu tiến độ.'); }
+    }
     function saveState(skipCloud) {
-      state.updatedAt = Date.now();
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+      ++saveRevision;
+      state.updatedAt = Math.max(Date.now(), Number(state.updatedAt || 0) + 1);
+      persistLocal();
       if (!skipCloud) scheduleCloudSave();
     }
 
@@ -305,6 +317,19 @@
       next();
     }
 
+    function unlockHalaAudio() {
+      try {
+        const a = window.__halaAudioEl || (window.__halaAudioEl = new Audio());
+        if (!a.paused || a.onended || a.onplaying) return;
+        a.setAttribute?.('playsinline','');
+        a.muted = false;
+        // Silent PCM from the gesture. No late promise handler can pause a real reply.
+        a.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        a.play()?.catch(() => {});
+      } catch (_) {}
+    }
+    window.unlockHalaAudio = unlockHalaAudio;
+
     function speakBilingualSequence(segments, onSegmentChange, onComplete) {
       stopAllSpeech();
       const token = _speechSeqToken;
@@ -341,14 +366,40 @@
           try {
             const cleanTxt = String(seg.text || '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim().slice(0, 195);
             if (!cleanTxt) { afterSeg(); return; }
-            const audio = new Audio(`/api/tts?mode=hala&lang=${encodeURIComponent(langCode)}&text=${encodeURIComponent(cleanTxt)}`);
+            const audio = window.__halaAudioEl || (window.__halaAudioEl = new Audio());
+            audio.pause();
+            audio.onended = null;
+            audio.onerror = null;
+            audio.onplaying = null;
+            audio.src = `/api/tts?mode=hala&lang=${encodeURIComponent(langCode)}&text=${encodeURIComponent(cleanTxt)}`;
             audio.playbackRate = Math.max(0.75, Math.min(1.2, seg.rate || 1.0));
             _enAudioEl = audio;
             let settled = false;
-            const onFail = () => { if (settled) return; settled = true; if (_enAudioEl === audio) _enAudioEl = null; playFallback(); };
-            audio.onended = () => { if (settled) return; settled = true; if (_enAudioEl === audio) _enAudioEl = null; afterSeg(); };
+            let started = false;
+            let loadWatch = setTimeout(() => {
+              if (!started && !settled) onFail();
+            }, 6500);
+            const clearWatch = () => { if (loadWatch) { clearTimeout(loadWatch); loadWatch = null; } };
+            const onFail = () => {
+              if (settled) return;
+              settled = true;
+              clearWatch();
+              try { audio.pause(); } catch (_) {}
+              if (_enAudioEl === audio) _enAudioEl = null;
+              if (token !== _speechSeqToken) return;
+              playFallback();
+            };
+            audio.onplaying = () => { started = true; clearWatch(); };
+            audio.onended = () => {
+              if (settled) return;
+              settled = true;
+              clearWatch();
+              if (_enAudioEl === audio) _enAudioEl = null;
+              afterSeg();
+            };
             audio.onerror = onFail;
-            audio.play().catch(onFail);
+            const p = audio.play();
+            if (p && typeof p.catch === 'function') p.catch(onFail);
           } catch (e) {
             playFallback();
           }
@@ -539,6 +590,7 @@
         let delivered = false;
 
         rec.onresult = (event) => {
+          if (ui.activeRecognition !== rec) return;
           let fullText = '';
           let hasFinal = false;
           for (let i = 0; i < event.results.length; i++) {
@@ -562,6 +614,7 @@
           }
         };
         rec.onerror = (ev) => {
+          if (ui.activeRecognition !== rec) return;
           ui.isListening = false;
           ui.speechListening = false;
           ui.activeRecognition = null;
@@ -581,6 +634,7 @@
           }
         };
         rec.onend = () => {
+          if (ui.activeRecognition !== rec) return;
           ui.isListening = false;
           ui.speechListening = false;
           ui.activeRecognition = null;
@@ -623,13 +677,16 @@
     };
 
     // ==================== STREAK, XP & SRS LOGIC ====================
-    function recordDailyActivity(xpAmount) {
+    function recordDailyActivity(xpAmount, rewardKey) {
       const today = TODAY_STR();
       if (state.todayDate !== today) {
         state.todayDate = today;
         state.todayXp = 0;
+        state.todayXpParts = {};
       }
       state.todayXp += xpAmount;
+      bumpPart(state,'xpParts',xpAmount,rewardKey);
+      bumpPart(state,'todayXpParts',xpAmount,rewardKey);
 
       if (state.lastStudyDate !== today) {
         if (state.lastStudyDate) {
@@ -640,6 +697,7 @@
             state.streak = state.streak + 1;
           } else if (diffDays === 2 && state.engage && state.engage.streakShields > 0 && state.streak > 0) {
             state.engage.streakShields -= 1;
+            touchProgress('streakShields');
             state.streak = state.streak + 1;
             showToast(`🛡️ Khiên bảo vệ đã cứu chuỗi ${state.streak} ngày của bạn!`);
           } else {
@@ -652,9 +710,9 @@
       }
     }
 
-    function addXp(amount, msg) {
+    function addXp(amount, msg, rewardKey) {
       state.xp += amount;
-      recordDailyActivity(amount);
+      recordDailyActivity(amount,rewardKey);
       const inferredLang = (state.mainNav === 'chinese' || (state.mainNav === 'typing' && ui.typingLang === 'zh') || (state.mainNav === 'bank' && ui.bankLang === 'zh') || (state.mainNav === 'tutor' && ui.aiLang === 'zh') || (state.mainNav === 'grammar' && ui.aioGrammarLang === 'zh') || (state.mainNav === 'pronunciation' && ui.pronLang === 'zh') || (state.mainNav === 'exercises' && ui.exLang === 'zh') || ((state.mainNav === 'reading' || state.mainNav === 'review') && ui.oqLang === 'zh')) ? 'zh' : 'en';
       if (window.EngStartEngagement?.record) window.EngStartEngagement.record('xp', { amount, lang: inferredLang });
       saveState();
@@ -676,7 +734,7 @@
     function updateSrsWord(wordId, quality) {
       const now = Date.now();
       const { box, intervalDays } = srsSchedule(state.srsData[wordId], quality);
-      state.srsData[wordId] = { box, intervalDays, nextReview: now + intervalDays * DAY_MS };
+      state.srsData[wordId] = { box, intervalDays, reviewedAt: now, nextReview: now + intervalDays * DAY_MS };
       saveState();
       updateHeader();
     }
@@ -741,8 +799,7 @@
       const already = state.lessonProgress[lessonId][stepKey];
       state.lessonProgress[lessonId][stepKey] = true;
       if (!already && xpAmount) {
-        state.xp += xpAmount;
-        recordDailyActivity(xpAmount);
+        return addXp(xpAmount, msg, `lesson/${lessonId}/${stepKey}`);
       }
       saveState();
       updateHeader();
@@ -783,7 +840,18 @@
         if (userEl) userEl.textContent = customName || 'Đăng nhập';
       }
 
-      if (avatarEl && effectiveAvatar) {
+      const equipped = window.EngStartEngagement?.appearance?.();
+      const showMascot = !!(state.profile?.emojiAvatar && !customAvatar && equipped);
+      if (iconEl) {
+        if (showMascot) {
+          iconEl.innerHTML = window.EngStartEngagement.renderMascot(equipped, 'nt-mini-avatar');
+          iconEl.dataset.mascot = 'true';
+        } else if (iconEl.dataset.mascot) {
+          iconEl.textContent = '👤';
+          delete iconEl.dataset.mascot;
+        }
+      }
+      if (avatarEl && effectiveAvatar && !showMascot) {
         avatarEl.src = effectiveAvatar;
         avatarEl.classList.remove('hidden');
         if (iconEl) iconEl.classList.add('hidden');
@@ -826,6 +894,25 @@
 
     // ==================== NAVIGATION ====================
     function showMainPage(navName) {
+      if (state.mainNav !== navName) {
+        if (state.mainNav === 'review') {
+          clearInterval(window._oqDashTimer);
+          ui.oqDashActive = false;
+        }
+        if (state.mainNav === 'settings') window.EngStartProfileSettings?.stopSample?.();
+        if (state.mainNav === 'videos') {
+          clearInterval(_ytSyncTimer);
+          if (ui.localVideoUrl) { URL.revokeObjectURL(ui.localVideoUrl); ui.localVideoUrl = null; }
+        }
+        if (ui.activeRecognition && state.mainNav !== 'tutor') {
+          const rec = ui.activeRecognition;
+          rec.onresult = rec.onerror = rec.onend = null;
+          try { rec.abort(); } catch (_) {}
+          ui.activeRecognition = null;
+          ui.isListening = ui.speechListening = false;
+        }
+        stopAllSpeech();
+      }
       if (navName !== 'videos' && window.EngVideo36) window.EngVideo36.leave();
       if (state.mainNav === 'bank') window.EngStartVocabulary?.leave();
       if (state.mainNav === 'dictionary' && navName !== 'dictionary') window.EngStartDictionary?.leave();
@@ -838,7 +925,7 @@
       if (navName === 'chinese') ui.rmZhDetail = null;
       if (navName === 'ipa') state.activeTrack = 'ipa';
       if (navName === 'roadmap') state.activeTrack = 'vocab';
-      saveState();
+      persistLocal();
 
       document.querySelectorAll('.page-section').forEach(s => s.classList.add('hidden'));
       if (navName === 'home') {
@@ -1745,7 +1832,7 @@
             </div>
             <div class="max-w-md mx-auto space-y-3">
               <div class="flex gap-2">
-                <input type="text" id="dictation-input" value="${s.inputVal.replace(/"/g, '&quot;')}" placeholder="Gõ từ bạn nghe được..." autocomplete="off" class="flex-1 px-4 py-3 rounded-xl border border-slate-200 outline-none text-sm font-semibold" />
+                <input type="text" id="dictation-input" value="${s.inputVal.replace(/"/g, '&quot;')}" placeholder="Gõ từ bạn nghe được..." autocomplete="off" class="flex-1 min-w-0 px-4 py-3 rounded-xl border border-slate-200 outline-none text-sm font-semibold" />
                 ${s.status !== 'correct' ? `<button type="button" id="dictation-check-btn" class="px-5 py-3 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Kiểm tra</button>` : ''}
               </div>
               <div class="flex items-center justify-between text-xs px-1">
@@ -2040,13 +2127,14 @@
         if (typeof sbClient !== 'undefined' && sbClient) {
           const { data, error } = await sbClient
             .from('engstart_leaderboard')
-            .select('id, player_name, lang, score, max_combo, created_at')
+            .select('*')
             .eq('lang', targetLang)
             .order('score', { ascending: false })
             .order('max_combo', { ascending: false })
             .limit(10);
           if (!error && Array.isArray(data)) {
             rows = data;
+            if (rows.length) ui.dashLooks = Object.hasOwn(rows[0], 'mascot_id') && Object.hasOwn(rows[0], 'frame_id');
             online = true;
           }
         }
@@ -2068,8 +2156,10 @@
       if (!score || score <= 0) return;
       const targetLang = lang === 'zh' ? 'zh' : 'en';
       const playerName = getDashPlayerName();
+      const looks = window.EngStartEngagement?.appearance?.() || {};
       const entry = {
-        id: 'loc_' + Date.now(),
+        mascot_id: looks.mascot_id, frame_id: looks.frame_id,
+        id: window.crypto?.randomUUID?.() || ('loc_' + Date.now()),
         player_name: playerName,
         lang: targetLang,
         score: Number(score) || 0,
@@ -2091,12 +2181,20 @@
       if (!skipOnlineLb) {
         try {
           if (typeof sbClient !== 'undefined' && sbClient) {
-            const { error } = await sbClient.from('engstart_leaderboard').insert([{
+            const snapshot = s.feedMode === 'anon' ? {} : looks;
+            const scoreRow = {
+              ...(entry.id.startsWith('loc_') ? {} : { id:entry.id }),
               player_name: playerName,
               lang: targetLang,
               score: entry.score,
               max_combo: entry.max_combo
-            }]);
+            };
+            // Legacy tables accept scores without the optional public appearance columns.
+            let { error } = await sbClient.from('engstart_leaderboard').insert([{ ...scoreRow, ...(ui.dashLooks === false ? {} : snapshot) }]);
+            if (['PGRST204','42703'].includes(error?.code)) {
+              ui.dashLooks = false;
+              ({ error } = await sbClient.from('engstart_leaderboard').insert([scoreRow]));
+            }
             if (!error) {
               showToast(`🏆 Đã ghi danh ${score} điểm lên Bảng xếp hạng!`);
             }
@@ -2186,7 +2284,7 @@
                   <i data-lucide="${ui.speechListening ? 'square' : 'mic'}" class="w-4 h-4"></i>
                   <span>${ui.speechListening ? 'Đang nghe...' : 'Nói'}</span>
                 </button>
-                <input type="text" id="oq-trans-input" value="${(ui.oqTransInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán hoặc bấm nút Nói...' : 'Gõ câu tiếng Anh hoặc bấm nút Nói...'}" class="flex-1 px-4 py-3 rounded-xl border ${ui.speechListening ? 'border-rose-400 ring-2 ring-rose-100' : 'border-slate-200'} text-sm outline-none focus:border-indigo-500" />
+                <input type="text" id="oq-trans-input" value="${(ui.oqTransInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán hoặc bấm nút Nói...' : 'Gõ câu tiếng Anh hoặc bấm nút Nói...'}" class="flex-1 min-w-0 px-4 py-3 rounded-xl border ${ui.speechListening ? 'border-rose-400 ring-2 ring-rose-100' : 'border-slate-200'} text-sm outline-none focus:border-indigo-500" />
               </div>
               <div id="oq-trans-mic-status" class="text-xs font-bold ${ui.speechListening ? 'text-rose-600' : 'hidden'}">
                 🔴 Đang nghe giọng ${isZh ? 'Tiếng Trung' : 'Tiếng Anh'}... Hãy đọc rõ câu, chữ sẽ hiện trực tiếp vào ô trên (bấm lại nút để dừng).
@@ -2261,13 +2359,13 @@
             </div>
 
             <!-- AI Generate New Passage Bar -->
-            <div class="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-50/70 to-sky-50/70 border border-emerald-200/70 flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div class="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-50/70 to-sky-50/70 border border-emerald-200/70 flex flex-col lg:flex-row lg:items-center gap-2.5">
               <div class="flex items-center gap-1.5 shrink-0">
                 <span class="text-xs font-extrabold text-emerald-800">✨ AI tạo bài mới:</span>
                 <button type="button" data-oq-ai-lang="en" class="px-2 py-1 rounded-lg text-[11px] font-bold border ${aiLang === 'en' ? 'bg-sky-600 text-white border-transparent' : 'bg-white text-slate-600 border-slate-200'}">Anh</button>
                 <button type="button" data-oq-ai-lang="zh" class="px-2 py-1 rounded-lg text-[11px] font-bold border ${aiLang === 'zh' ? 'bg-rose-600 text-white border-transparent' : 'bg-white text-slate-600 border-slate-200'}">Trung</button>
               </div>
-              <input type="text" id="oq-ai-topic-input" value="${(ui.oqAiTopic || '').replace(/"/g, '&quot;')}" placeholder="Nhập chủ đề (VD: động vật cho bé, đi siêu thị, du lịch...)" class="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-emerald-500" />
+              <input type="text" id="oq-ai-topic-input" value="${(ui.oqAiTopic || '').replace(/"/g, '&quot;')}" placeholder="Nhập chủ đề (VD: động vật cho bé, đi siêu thị, du lịch...)" class="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-emerald-500" />
               <button type="button" id="oq-ai-gen-btn" ${ui.oqAiGenerating ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold shrink-0 disabled:opacity-60">
                 ${ui.oqAiGenerating ? 'Đang tạo bài...' : '✨ Tạo bài đọc'}
               </button>
@@ -2398,7 +2496,6 @@
                   setTimeout(() => loadDashLeaderboard(lang, false), 50);
                 }
                 const rows = (cached && cached.rows) || [];
-                const myName = getDashPlayerName().toLowerCase();
                 if (!rows.length) {
                   return `<div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 text-center text-xs text-slate-500">Chưa có điểm nào ở mục ${isZh ? 'Tiếng Trung' : 'Tiếng Anh'}. Hãy bấm <strong>Bắt đầu chơi ngay</strong> để lên Top 1 đầu tiên nhé!</div>`;
                 }
@@ -2406,12 +2503,14 @@
                 return `
                   <div class="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 overflow-hidden bg-white">
                     ${rows.map((r, i) => {
-                      const isMe = String(r.player_name || '').toLowerCase() === myName;
+                      const isMe = state.dashLocalLb?.some(entry => entry.id === r.id);
+                      const avatar = window.EngStartEngagement?.renderMascot?.(isMe ? window.EngStartEngagement.appearance() : r, 'nt-mini-avatar') || '';
                       return `
                         <div class="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm ${isMe ? 'bg-amber-50/70' : (i % 2 === 1 ? 'bg-slate-50/40' : 'bg-white')}">
                           <div class="flex items-center gap-2.5 min-w-0">
                             <span class="w-6 text-center font-extrabold shrink-0 ${i < 3 ? 'text-base' : 'text-xs text-slate-400'}">${medals[i] || ('#' + (i + 1))}</span>
-                            <span class="font-extrabold text-slate-900 truncate">${(r.player_name || 'Ẩn danh').replace(/</g, '&lt;')}</span>
+                            ${avatar}
+                            <span class="font-extrabold text-slate-900 truncate">${escapeHtmlSafe(r.player_name || 'Ẩn danh')}</span>
                             ${isMe ? '<span class="px-1.5 py-0.5 rounded-md bg-amber-200/80 text-amber-900 text-[10px] font-extrabold shrink-0">Bạn</span>' : ''}
                           </div>
                           <div class="flex items-center gap-3 shrink-0">
@@ -3070,22 +3169,38 @@
     ];
 
     let serverAiEnabled = null;
+    let checkingProxy = false;
+    let nextProxyCheck = 0;
+    window.addEventListener('online', () => {
+      nextProxyCheck = 0;
+      if (serverAiEnabled !== true && state.settings?.allowAi !== false && state.mainNav === 'tutor') {
+        serverAiEnabled = null;
+        checkServerAiProxy();
+      }
+    });
     async function checkServerAiProxy() {
-      if (serverAiEnabled !== null) return serverAiEnabled;
+      if (serverAiEnabled !== null || checkingProxy || Date.now() < nextProxyCheck) return serverAiEnabled;
       if (!window.location || !window.location.protocol.startsWith('http')) {
         serverAiEnabled = false;
         return false;
       }
+      checkingProxy = true;
+      const controller = new AbortController();
+      const checkTimeout = setTimeout(() => controller.abort(), 4500);
       try {
-        const res = await fetch('/api/chat', { method: 'GET' });
-        if (!res.ok) { serverAiEnabled = false; return false; }
+        const res = await fetch('/api/chat', { method: 'GET', signal: controller.signal });
+        if (!res.ok) throw Error('AI service unavailable');
         const data = await res.json();
         serverAiEnabled = Boolean(data && data.enabled);
         if (serverAiEnabled && state.mainNav === 'tutor') renderAiTutorPage();
         return serverAiEnabled;
       } catch {
-        serverAiEnabled = false;
+        // A transient discovery failure must not disable subsequent chat requests.
+        nextProxyCheck = Date.now() + 20000;
         return false;
+      } finally {
+        checkingProxy = false;
+        clearTimeout(checkTimeout);
       }
     }
 
@@ -5992,6 +6107,7 @@
           if (String(state.notebook||'').split('\n').some(line=>line.startsWith(prefix))) { showToast('Từ này đã có trong sổ tay.'); return; }
           const pronunciation = entry.lang === 'zh' ? (entry.pinyin || '—') : ([entry.uk&&'UK '+entry.uk,entry.us&&'US '+entry.us].filter(Boolean).join(' · ') || entry.sub || '—');
           const line = (prefix + pronunciation + '): ' + meaning).replace(/[\r\n]+/g,' ');
+          touchProgress('notebook');
           state.notebook = state.notebook ? state.notebook + '\n' + line : line;
           saveState(); showToast('Đã lưu '+entry.head+' vào Sổ tay!');
         }
@@ -7002,6 +7118,7 @@
           ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
           const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
           if (!state.profile) state.profile = { name: '', email: '', customAvatar: '' };
+          touchProgress('profile');
           state.profile.customAvatar = dataUrl;
           saveState();
           syncHeaderStats();
@@ -7277,10 +7394,11 @@
             return;
           }
           if (data && data.session && data.session.user) {
-            currentAuthUser = data.session.user;
+            setProgressAccount(data.session.user);
             if (fullName) {
               state.profile = state.profile || {};
               state.profile.name = fullName;
+              touchProgress('profile');
               saveState(true);
             }
             updateHeader();
@@ -7299,7 +7417,7 @@
             return;
           }
           if (data && data.user) {
-            currentAuthUser = data.user;
+            setProgressAccount(data.user);
             updateHeader();
             updateAuthGate(false);
             showToast('Đăng nhập thành công!');
@@ -7320,7 +7438,7 @@
       if (!sbClient) return;
       try {
         await sbClient.auth.signOut();
-        currentAuthUser = null;
+        setProgressAccount(null);
         cloudSyncStatus = 'local';
         const accModal = document.getElementById('account-modal');
         if (accModal) { accModal.classList.add('hidden'); accModal.classList.remove('flex'); }
@@ -7333,183 +7451,295 @@
       }
     }
 
-    async function pushProgressToCloud(silent) {
-      if (!sbClient || !currentAuthUser) return;
-      try {
-        cloudSyncStatus = 'saving';
-        const { error } = await sbClient
-          .from('engstart_progress')
-          .upsert({
-            user_id: currentAuthUser.id,
-            user_email: currentAuthUser.email || '',
-            payload: state,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'user_id' });
-        if (error) throw error;
-        cloudSyncStatus = 'synced';
-        renderAuthPanel();
-        if (!silent) showToast('Đã lưu tiến độ học lên đám mây!');
-      } catch (e) {
-        cloudSyncStatus = 'error';
-        if (!silent) showToast('Không thể lưu lên đám mây. Hãy kiểm tra bảng SQL trên Supabase.');
-      }
+    // v67. A counter is a legacy total + one monotonically increasing part per
+    // writer. The same part is merged by max, independent writers by addition.
+    // Stable event keys prevent simultaneous rewards for the same lesson/chest.
+    const progressWriter = 'w' + (window.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2));
+    const safeNum = v => Number.isFinite(+v) ? Math.max(0, +v) : 0;
+    const rowsOf = arr => Array.isArray(arr) ? arr : [];
+    const union = (a,b) => [...new Set([...rowsOf(a), ...rowsOf(b)])].sort();
+    function maxMap(a = {}, b = {}) {
+      const out = { ...a };
+      for (const [key, val] of Object.entries(b || {})) out[key] = Math.max(safeNum(out[key]), safeNum(val));
+      return out;
     }
-
-    let lastCloudPullAt = 0;
-
-    function mergeProgressStates(localSt, cloudSt) {
-      const l = localSt || {};
-      const c = cloudSt || {};
-      const lTime = Number(l.updatedAt || 0);
-      const cTime = Number(c.updatedAt || 0);
-      const newer = cTime >= lTime ? c : l;
-      const older = cTime >= lTime ? l : c;
-
-      const unionArr = (a, b) => Array.from(new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]));
-      const mergeLessonMap = (a, b) => {
-        const out = { ...(a && typeof a === 'object' ? a : {}) };
-        if (b && typeof b === 'object') {
-          for (const k of Object.keys(b)) {
-            out[k] = { ...(out[k] && typeof out[k] === 'object' ? out[k] : {}), ...(b[k] && typeof b[k] === 'object' ? b[k] : {}) };
+    function bumpPart(obj, field, amount, key = progressWriter) {
+      const map = obj[field] ||= {};
+      map[key] = key === progressWriter ? safeNum(map[key]) + amount : Math.max(safeNum(map[key]), amount);
+    }
+    function mergeCounter(out, a, b, name) {
+      const key = name + 'Parts';
+      const sum = map => Object.values(map || {}).reduce((n,x) => n + safeNum(x), 0);
+      const base = obj => Math.max(0, safeNum(obj[name]) - sum(obj[key]));
+      out[key] = maxMap(a[key], b[key]);
+      out[name] = Math.max(base(a), base(b)) + sum(out[key]);
+    }
+    function touchProgress(field) {
+      const times = state.fieldTimes ||= {};
+      times[field] = Math.max(Date.now(), safeNum(times[field]) + 1);
+      return times[field];
+    }
+    function notebookText(raw) {
+      if (typeof raw === 'string') return raw;
+      return (Array.isArray(raw) ? raw : []).map(m => typeof m === 'string' ? m :
+        `- [Nguyễn Thành AI] ${m?.en || m?.word || ''} (${m?.ipa || ''}) — ${m?.vi || ''}`).join('\n');
+    }
+    function mergeProgressStates(localSt = {}, cloudSt = {}) {
+      const l = localSt, c = cloudSt;
+      // A confirmed reset has an explicit generation. Ordinary pulls never clear progress.
+      if (safeNum(l.resetAt) !== safeNum(c.resetAt)) {
+        const winner = safeNum(l.resetAt) > safeNum(c.resetAt) ? l : c;
+        return { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...winner };
+      }
+      const [a, b] = safeNum(l.updatedAt) > safeNum(c.updatedAt) ? [c,l] : [l,c];
+      const latest = key => safeNum(a.fieldTimes?.[key]) > safeNum(b.fieldTimes?.[key]) ? a : b;
+      const today = TODAY_STR();
+      const out = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...a, ...b,
+        updatedAt: Math.max(safeNum(a.updatedAt), safeNum(b.updatedAt)),
+        fieldTimes: maxMap(a.fieldTimes,b.fieldTimes), todayDate: today };
+      const keys = (x,y) => union(Object.keys(x || {}), Object.keys(y || {}));
+      const mapBy = (x,y,fn) => Object.fromEntries(keys(x,y).map(k => [k,fn(x?.[k],y?.[k],k)]));
+      const flags = (x,y) => mapBy(x,y,(v,w) => v === true || w === true ? true : w ?? v);
+      const byId = (x,y,identify) => [...new Map([...rowsOf(x),...rowsOf(y)].filter(Boolean)
+        .map(v => [identify(v),v])).values()].sort((l,r) => {
+          const x = String(identify(l)), y = String(identify(r));
+          return x < y ? -1 : x > y ? 1 : 0;
+        });
+      const history = (x,y,when) => mapBy(x,y,(v,w) => !w || (v && when(v) > when(w)) ? v : w);
+      const toggleSet = field => {
+        const list = union(a[field],b[field]);
+        const old = new Set(rowsOf(a[field])), recent = new Set(rowsOf(b[field]));
+        return list.filter(id => {
+          const k = field + '/' + id;
+          return !out.fieldTimes[k] || (latest(k) === a ? old : recent).has(id);
+        });
+      };
+      for (const key of ['completedDialogues','completedGrammar','roadmapZhDialogues']) out[key] = union(a[key], b[key]);
+      for (const key of ['bankLearnedIds','zhBankLearnedIds','zhLearnedIds','masteredIpa']) out[key] = toggleSet(key);
+      for (const key of ['customBankWords','zhCustomBankWords']) out[key] = byId(a[key], b[key], x => x.id || x.en || x.hanzi);
+      for (const key of ['lessonProgress','zhLessonProgress']) out[key] = mapBy(a[key], b[key], flags);
+      out.ipaProgress = mapBy(a.ipaProgress,b.ipaProgress,union);
+      out.ipaPracticeDone = flags(a.ipaPracticeDone,b.ipaPracticeDone);
+      out.roadmapGrammarChecks = flags(a.roadmapGrammarChecks,b.roadmapGrammarChecks);
+      out.srsData = history(a.srsData,b.srsData, x => x.reviewedAt || (x.nextReview - (x.intervalDays || 0) * DAY_MS));
+      out.dashLocalLb = byId(a.dashLocalLb,b.dashLocalLb,r => r.id)
+        .sort((x,y) => y.score - x.score || y.max_combo - x.max_combo || String(x.id).localeCompare(String(y.id))).slice(0,30);
+      const profile = latest('profile');
+      out.profile = { ...a.profile,...b.profile,...profile.profile };
+      if (!out.fieldTimes.profile && !b.profile?.name && a.profile?.name) out.profile.name = a.profile.name;
+      if (!out.fieldTimes.profile && !b.profile?.customAvatar && !b.profile?.emojiAvatar && a.profile?.customAvatar) {
+        out.profile.customAvatar = a.profile.customAvatar;
+      }
+      out.settings = { ...a.settings, ...b.settings };
+      for (const key of Object.keys(out.settings)) {
+        const source = latest('settings/' + key);
+        if (source.settings?.[key] != null) out.settings[key] = source.settings[key];
+      }
+      if (out.fieldTimes['settings/dailyMinutes']) out.dailyGoalXp = latest('settings/dailyMinutes').dailyGoalXp;
+      const notes = latest('notebook');
+      out.notebook = notebookText(notes.notebook || (!out.fieldTimes.notebook ? a.notebook : ''));
+      if (a.vocabLibraryV33 || b.vocabLibraryV33) {
+        const u = a.vocabLibraryV33 || {}, v = b.vocabLibraryV33 || {};
+        const library = out.vocabLibraryV33 = { ...u, ...v };
+        const reviewTime = r => r.reviewedAt || (r.due - ([1,1,3,7,14,30][r.streak] || 1) * DAY_MS);
+        library.review = history(u.review, v.review, reviewTime);
+        library.saved = flags(u.saved, v.saved);
+        for (const field of ['review','saved']) {
+          for (const k of Object.keys(library[field])) {
+            const tag = field + '/' + k;
+            if (out.fieldTimes[tag] && !latest(tag).vocabLibraryV33?.[field]?.[k]) delete library[field][k];
           }
         }
-        return out;
-      };
-      const mergeSrs = (a, b) => {
-        const out = { ...(a && typeof a === 'object' ? a : {}) };
-        if (b && typeof b === 'object') {
-          for (const k of Object.keys(b)) {
-            const cur = out[k];
-            const inc = b[k];
-            if (!cur || Number(inc?.box || 0) > Number(cur?.box || 0) || Number(inc?.nextReview || 0) > Number(cur?.nextReview || 0)) {
-              out[k] = inc;
+        library.daily = mapBy(u.daily,v.daily,flags);
+        library.custom = byId(u.custom,v.custom,d => d.id).map(deck => {
+          const tag = 'deck/' + deck.id;
+          if (!out.fieldTimes[tag]) return deck;
+          const newest = rowsOf(latest(tag).vocabLibraryV33?.custom).find(d => d.id === deck.id);
+          if (!newest) return null;
+          const first = rowsOf(u.custom).find(d => d.id === deck.id);
+          const second = rowsOf(v.custom).find(d => d.id === deck.id);
+          const other = newest === first ? second : first;
+          return { ...newest, words: byId(other?.words,newest.words,w => w.en?.toLowerCase()) };
+        }).filter(Boolean);
+      }
+      mergeCounter(out,a,b,'xp');
+      const sameDay = a.lastStudyDate === b.lastStudyDate;
+      const last = (a.lastStudyDate || '') > (b.lastStudyDate || '') ? a : b;
+      out.lastStudyDate = last.lastStudyDate || null;
+      out.streak = sameDay || !a.lastStudyDate || !b.lastStudyDate
+        ? Math.max(safeNum(a.streak),safeNum(b.streak)) : safeNum(last.streak);
+      if (!sameDay && a.lastStudyDate && b.lastStudyDate &&
+          Math.abs(Date.parse(a.lastStudyDate) - Date.parse(b.lastStudyDate)) === DAY_MS) {
+        out.streak = Math.max(out.streak, safeNum((last === a ? b : a).streak) + 1);
+      }
+      mergeCounter(out,a.todayDate === today ? a : {}, b.todayDate === today ? b : {},'todayXp');
+      const x = a.engage || {}, y = b.engage || {};
+      const eg = out.engage = { ...x,...y,
+        badges: { ...x.badges, ...y.badges }, activityDays: maxMap(x.activityDays,y.activityDays),
+        ownedMascots: union(x.ownedMascots,y.ownedMascots),
+        ownedThemes: union(['classic'],union(x.ownedThemes,y.ownedThemes)),
+        ownedFrames: union(['none'],union(x.ownedFrames,y.ownedFrames)) };
+      for (const key of ['avatarFrame','paperTheme']) eg[key] = latest(key).engage?.[key] || x[key] || y[key] || (key === 'avatarFrame' ? 'none' : 'classic');
+      for (const key of ['quickRuns','chestsOpened','maxCombo','toneBest','bugFixBest']) eg[key] = Math.max(safeNum(x[key]),safeNum(y[key]));
+      // Charge an owned item once, including purchases made concurrently.
+      const price = window.EngStartEngagement?.itemCost || (() => 0);
+      const otherSpend = e => Math.max(0,safeNum(e.spentXp) - price(e));
+      eg.spentXp = price(eg) + Math.max(otherSpend(x),otherSpend(y));
+      eg.streakShields = latest('streakShields').engage?.streakShields ?? x.streakShields ?? y.streakShields ?? 0;
+      const dx = x.daily?.date === today ? x.daily : {}, dy = y.daily?.date === today ? y.daily : {};
+      eg.daily = { date: today, xp: out.todayXp, langs: union(dx.langs,dy.langs), chestClaimed: !!(dx.chestClaimed || dy.chestClaimed) };
+      for (const key of ['actions','games']) mergeCounter(eg.daily,dx,dy,key);
+      if (out.todayXp > 0) eg.activityDays[today] = out.todayXp;
+      if (!out.fieldTimes['streakShields']) eg.streakShields = Math.max(safeNum(x.streakShields),safeNum(y.streakShields));
+      for (const dict of [eg.activityDays,out.vocabLibraryV33?.daily]) {
+        Object.keys(dict || {}).sort().slice(0,-60).forEach(k => delete dict[k]);
+      }
+      return out;
+    }
+
+
+    // Serialize pull, manual sync and debounced saves through the same compare-and-swap.
+    let syncQueue = Promise.resolve();
+    let accountEpoch = 0;
+    let syncRetry = 0;
+    let retryTimer = null;
+    const deviceOnly = ['mainNav','activeTrack','selectedTopicId','selectedDialogueId','geminiApiKey','supabase'];
+    function cloudPayload(value) {
+      const data = { ...value };
+      for (const field of deviceOnly) delete data[field];
+      return data;
+    }
+    function sameProgress(a,b) {
+      if (a === b) return true;
+      if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+      const keys = Object.keys(a);
+      return keys.length === Object.keys(b).length && keys.every(key =>
+        Object.prototype.hasOwnProperty.call(b,key) && sameProgress(a[key],b[key]));
+    }
+    function setSyncStatus(status) {
+      cloudSyncStatus = status;
+      renderAuthPanel();
+      window.EngStartProfileSettings?.syncStatus?.(status);
+    }
+    function setProgressAccount(user) {
+      const previous = currentAuthUser?.id;
+      currentAuthUser = user;
+      if (previous === user?.id) return;
+      ++accountEpoch;
+      clearTimeout(cloudSaveTimer);
+      clearTimeout(retryTimer);
+      cloudSaveTimer = retryTimer = null;
+      syncRetry = 0;
+      cloudSyncStatus = 'local';
+      const key = user ? STORAGE_KEY + ':' + user.id : STORAGE_KEY;
+      let adoptLegacy = false;
+      try {
+        // Claim the existing v66 state only on the first migration of this browser.
+        adoptLegacy = user && !localStorage.getItem(key) && !localStorage.getItem(STORAGE_KEY + ':migrated');
+        if (user) localStorage.setItem(STORAGE_KEY + ':migrated', '1');
+      } catch (_) {}
+      progressKey = key;
+      if (!adoptLegacy) {
+        window.NT_HALA_TUTOR?.resetSession?.();
+        state = user ? loadState() : JSON.parse(JSON.stringify(DEFAULT_STATE));
+        ui.dashLbCache = {};
+        ui.aiMessages = [];
+        ui.aiLoading = false;
+        ui.session = null;
+        window.EngStartEngagement?.applyPaperTheme?.();
+        window.EngStartProfileSettings?.applyAppearance?.();
+        showMainPage(state.mainNav || 'home');
+      }
+      persistLocal();
+    }
+    async function syncOnce(user, epoch, silent) {
+      const current = () => accountEpoch === epoch && currentAuthUser?.id === user.id;
+      if (!current()) return false;
+      setSyncStatus('saving');
+      try {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 12500);
+          try {
+            const { data, error } = await sbClient.from('engstart_progress')
+              .select('payload, updated_at').eq('user_id',user.id).abortSignal(controller.signal).maybeSingle();
+            if (!current()) return false;
+            if (error) throw error;
+            const remote = data?.payload || {};
+            const localVersion = saveRevision;
+            // Snapshot *after* reading so edits made during network latency are included.
+            const merged = mergeProgressStates(state,remote);
+            const payload = JSON.parse(JSON.stringify(cloudPayload(merged)));
+            if (!data || !sameProgress(payload,remote)) {
+              const stamp = new Date(Math.max(Date.now(), (Date.parse(data?.updated_at) || 0) + 1)).toISOString();
+              const record = { user_email: user.email || '', payload, updated_at: stamp };
+              const table = sbClient.from('engstart_progress');
+              let write;
+              if (data) {
+                write = table.update(record).eq('user_id',user.id);
+                write = data.updated_at == null ? write.is('updated_at',null) : write.eq('updated_at',data.updated_at);
+              } else {
+                write = table.insert({ ...record,user_id:user.id });
+              }
+              const saved = await write.select('updated_at').abortSignal(controller.signal);
+              if (!current()) return false;
+              if (saved.error && saved.error.code !== '23505') throw saved.error;
+              // Lost the race to another device, or this tab changed during the write.
+              if (saved.error || !saved.data?.length || localVersion !== saveRevision) continue;
             }
-          }
+            if (!sameProgress(cloudPayload(state),payload)) {
+              for (const key of deviceOnly) merged[key] = state[key];
+              state = merged;
+              persistLocal();
+              window.EngStartEngagement?.applyPaperTheme?.();
+              window.EngStartProfileSettings?.applyAppearance?.();
+              updateHeader();
+              // Do not navigate, reset a study session or interrupt an in-progress call.
+              if (!ui.session && state.mainNav === 'home') renderHomePage();
+              if (state.mainNav === 'settings' && !document.activeElement?.matches('input,textarea,select')) window.EngStartProfileSettings?.render();
+              if (state.mainNav === 'tutor') window.NT_HALA_TUTOR?.refreshAppearance?.();
+              if (state.mainNav === 'review' && !ui.oqDashActive && !ui.session) renderReviewPage();
+            }
+            syncRetry = 0;
+            clearTimeout(retryTimer);
+            setSyncStatus(cloudSaveTimer ? 'saving' : 'synced');
+            if (!silent) showToast('Đã đồng bộ tiến độ giữa các thiết bị.');
+            return true;
+          } finally { clearTimeout(timeout); }
         }
-        return out;
-      };
-
-      const merged = {
-        ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
-        ...older,
-        ...newer,
-        xp: Math.max(Number(l.xp || 0), Number(c.xp || 0)),
-        streak: Math.max(Number(l.streak || 0), Number(c.streak || 0)),
-        todayDate: TODAY_STR(),
-        todayXp: Math.max(
-          l.todayDate === TODAY_STR() ? Number(l.todayXp || 0) : 0,
-          c.todayDate === TODAY_STR() ? Number(c.todayXp || 0) : 0
-        ),
-        completedDialogues: unionArr(older.completedDialogues, newer.completedDialogues),
-        completedGrammar: unionArr(older.completedGrammar, newer.completedGrammar),
-        bankLearnedIds: unionArr(older.bankLearnedIds, newer.bankLearnedIds),
-        zhLearnedIds: unionArr(older.zhLearnedIds, newer.zhLearnedIds),
-        zhBankLearnedIds: unionArr(older.zhBankLearnedIds, newer.zhBankLearnedIds),
-        masteredIpa: unionArr(older.masteredIpa, newer.masteredIpa),
-        lessonProgress: mergeLessonMap(older.lessonProgress, newer.lessonProgress),
-        zhLessonProgress: mergeLessonMap(older.zhLessonProgress, newer.zhLessonProgress),
-        srsData: mergeSrs(older.srsData, newer.srsData),
-        updatedAt: Math.max(lTime, cTime, Date.now())
-      };
-
-      if ((older.engage && typeof older.engage === 'object') || (newer.engage && typeof newer.engage === 'object')) {
-        const oEg = older.engage && typeof older.engage === 'object' ? older.engage : {};
-        const nEg = newer.engage && typeof newer.engage === 'object' ? newer.engage : {};
-        const actDays = { ...(oEg.activityDays || {}) };
-        for (const d of Object.keys(nEg.activityDays || {})) {
-          actDays[d] = Math.max(Number(actDays[d] || 0), Number(nEg.activityDays[d] || 0));
-        }
-        const today = TODAY_STR();
-        const oDaily = oEg.daily && oEg.daily.date === today ? oEg.daily : null;
-        const nDaily = nEg.daily && nEg.daily.date === today ? nEg.daily : null;
-        const mergedDaily = {
-          date: today,
-          xp: Math.max(Number(oDaily?.xp || 0), Number(nDaily?.xp || 0), merged.todayXp || 0),
-          actions: Math.max(Number(oDaily?.actions || 0), Number(nDaily?.actions || 0)),
-          games: Math.max(Number(oDaily?.games || 0), Number(nDaily?.games || 0)),
-          langs: unionArr(oDaily?.langs, nDaily?.langs),
-          chestClaimed: Boolean(oDaily?.chestClaimed || nDaily?.chestClaimed)
-        };
-        merged.engage = {
-          ...oEg,
-          ...nEg,
-          ownedMascots: unionArr(oEg.ownedMascots, nEg.ownedMascots),
-          ownedThemes: unionArr(['classic'], unionArr(oEg.ownedThemes, nEg.ownedThemes)),
-          ownedFrames: unionArr(['none'], unionArr(oEg.ownedFrames, nEg.ownedFrames)),
-          badges: { ...(oEg.badges || {}), ...(nEg.badges || {}) },
-          activityDays: actDays,
-          streakShields: Math.max(Number(oEg.streakShields || 0), Number(nEg.streakShields || 0)),
-          chestsOpened: Math.max(Number(oEg.chestsOpened || 0), Number(nEg.chestsOpened || 0)),
-          quickRuns: Math.max(Number(oEg.quickRuns || 0), Number(nEg.quickRuns || 0)),
-          maxCombo: Math.max(Number(oEg.maxCombo || 0), Number(nEg.maxCombo || 0)),
-          toneBest: Math.max(Number(oEg.toneBest || 0), Number(nEg.toneBest || 0)),
-          bugFixBest: Math.max(Number(oEg.bugFixBest || 0), Number(nEg.bugFixBest || 0)),
-          spentXp: Math.max(Number(oEg.spentXp || 0), Number(nEg.spentXp || 0)),
-          daily: mergedDaily
-        };
-      }
-      return merged;
-    }
-
-    async function pullProgressFromCloud(silent = true) {
-      if (!sbClient || !currentAuthUser) return;
-      try {
-        const { data, error } = await sbClient
-          .from('engstart_progress')
-          .select('payload, updated_at')
-          .eq('user_id', currentAuthUser.id)
-          .maybeSingle();
-        if (error) throw error;
-        lastCloudPullAt = Date.now();
-        if (data && data.payload) {
-          const cloudPayload = data.payload;
-          const localSnap = JSON.stringify(state);
-          const merged = mergeProgressStates(state, cloudPayload);
-          const mergedSnap = JSON.stringify(merged);
-          const cloudChanged =
-            (merged.engage?.ownedMascots?.length || 0) !== (cloudPayload.engage?.ownedMascots?.length || 0) ||
-            (merged.engage?.ownedThemes?.length || 0) !== (cloudPayload.engage?.ownedThemes?.length || 0) ||
-            (merged.engage?.ownedFrames?.length || 0) !== (cloudPayload.engage?.ownedFrames?.length || 0) ||
-            Number(merged.xp || 0) > Number(cloudPayload.xp || 0) ||
-            Number(state.updatedAt || 0) > Number(cloudPayload.updatedAt || 0);
-
-          state = merged;
-          try { localStorage.setItem(STORAGE_KEY, mergedSnap); } catch (e) { /* ignore */ }
-          window.EngStartEngagement?.applyPaperTheme?.();
-          updateHeader();
-          if (localSnap !== mergedSnap && !ui.session) {
-            showMainPage(state.mainNav || 'home');
-          }
-          if (cloudChanged) {
-            await pushProgressToCloud(true);
-          } else {
-            cloudSyncStatus = 'synced';
-          }
-          if (!silent) showToast('Đã đồng bộ & gộp dữ liệu mới nhất giữa các thiết bị!');
-        } else {
-          await pushProgressToCloud(silent);
-        }
-        renderAuthPanel();
-      } catch (e) {
-        cloudSyncStatus = 'error';
-        renderAuthPanel();
-        if (!silent) showToast('Không thể đồng bộ với đám mây. Vui lòng kiểm tra mạng.');
+        throw Error('Concurrent updates');
+      } catch (_) {
+        if (!current()) return false;
+        setSyncStatus('error');
+        if (!silent) showToast('Chưa đồng bộ được. Hãy kiểm tra mạng rồi thử lại.');
+        clearTimeout(retryTimer);
+        if (syncRetry++ < 3) retryTimer = setTimeout(() => {
+          if (current() && !document.hidden) pullProgressFromCloud(true);
+        }, 2000 * 2 ** syncRetry);
+        return false;
       }
     }
-
-    async function syncProgressWithCloud(silent = false) {
+    function pullProgressFromCloud(silent = true) {
       if (!sbClient || !currentAuthUser) {
-        if (!silent) showToast('Hãy đăng nhập tài khoản để đồng bộ đám mây.');
-        return;
+        if (!silent) showToast('Hãy đăng nhập để đồng bộ tiến độ.');
+        return Promise.resolve(false);
       }
-      if (cloudSaveTimer) {
-        clearTimeout(cloudSaveTimer);
-        cloudSaveTimer = null;
-      }
-      await pullProgressFromCloud(silent);
+      const user = currentAuthUser, epoch = accountEpoch;
+      const task = () => syncOnce(user,epoch,silent);
+      syncQueue = syncQueue.then(task,task);
+      return syncQueue;
+    }
+    function pushProgressToCloud(silent = true) {
+      return pullProgressFromCloud(silent);
+    }
+    function syncProgressWithCloud(silent = false) {
+      clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = null;
+      return pullProgressFromCloud(silent);
     }
     window.syncProgressWithCloud = syncProgressWithCloud;
     window.pullProgressFromCloud = pullProgressFromCloud;
+
 
     async function setupAuthSession() {
       updateAuthGate(true);
@@ -7526,31 +7756,38 @@
       try {
         const { data } = await sbClient.auth.getSession();
         if (data && data.session && data.session.user) {
-          currentAuthUser = data.session.user;
+          setProgressAccount(data.session.user);
           updateHeader();
           updateAuthGate(false);
-          await pullProgressFromCloud();
+          pullProgressFromCloud();
         } else {
           updateAuthGate(false);
         }
-        sbClient.auth.onAuthStateChange(async (event, session) => {
-          currentAuthUser = session && session.user ? session.user : null;
+        sbClient.auth.onAuthStateChange((event,session) => {
+          const previous = currentAuthUser?.id;
+          setProgressAccount(session?.user || null);
           updateHeader();
           updateAuthGate(false);
-          if (event === 'SIGNED_IN' && currentAuthUser) {
-            showToast('Đăng nhập thành công! Đang đồng bộ buổi học...');
-            await pullProgressFromCloud(true);
+          // Supabase dispatches this callback while it holds the auth lock.
+          if (currentAuthUser && previous !== currentAuthUser.id) {
+            const epoch = accountEpoch;
+            setTimeout(() => { if (epoch === accountEpoch) pullProgressFromCloud(true); }, 0);
           }
         });
         if (!window.__engstartAutoSyncBound) {
           window.__engstartAutoSyncBound = true;
+          let focusTimer;
           const tryAutoPull = () => {
             if (document.hidden || !sbClient || !currentAuthUser || cloudSaveTimer) return;
-            if (Date.now() - lastCloudPullAt < 8000) return;
-            pullProgressFromCloud(true);
+            clearTimeout(focusTimer);
+            focusTimer = setTimeout(() => {
+              if (!document.hidden && !cloudSaveTimer) pullProgressFromCloud(true);
+            }, 120);
           };
           document.addEventListener('visibilitychange', () => { if (!document.hidden) tryAutoPull(); });
           window.addEventListener('focus', tryAutoPull);
+          window.addEventListener('online', () => { if (currentAuthUser) syncProgressWithCloud(true); });
+          window.addEventListener('pageshow', e => { if (e.persisted) tryAutoPull(); });
         }
       } catch (e) {
         updateAuthGate(false);
@@ -7670,7 +7907,7 @@
         return;
       }
       if (e.target.closest('#clear-notebook-btn')) {
-        state.notebook = ''; saveState();
+        touchProgress('notebook'); state.notebook = ''; saveState();
         const ta = document.getElementById('notebook-textarea');
         if (ta) ta.value = '';
         showToast('Đã xóa ghi chú.');
@@ -7685,6 +7922,7 @@
         return;
       }
       if (e.target.closest('#remove-custom-avatar-btn')) {
+        touchProgress('profile');
         if (state.profile) state.profile.customAvatar = '';
         saveState();
         updateHeader();
@@ -7695,6 +7933,7 @@
       if (e.target.closest('#save-profile-name-btn')) {
         const inp = document.getElementById('profile-name-input');
         if (!state.profile) state.profile = { name: '', email: '', customAvatar: '' };
+        touchProgress('profile');
         state.profile.name = inp ? inp.value.trim() : '';
         saveState();
         updateHeader();
@@ -7723,7 +7962,10 @@
       if (e.target.closest('#open-reset-modal-btn')) { const m = document.getElementById('reset-modal'); if (m) { m.classList.remove('hidden'); m.classList.add('flex'); } return; }
       if (e.target.closest('#cancel-reset-btn')) { const m = document.getElementById('reset-modal'); if (m) { m.classList.add('hidden'); m.classList.remove('flex'); } return; }
       if (e.target.closest('#confirm-reset-btn')) {
-        state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+        const resetAt = Math.max(Date.now(), Number(state.resetAt || 0) + 1);
+        state = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), resetAt };
+        window.EngStartEngagement?.applyPaperTheme?.();
+        window.EngStartProfileSettings?.applyAppearance?.();
         ui.grammarAnswers = {}; ui.session = null; setZenMode(false);
         try {
           localStorage.removeItem('engstart_practice_lab_v1');
@@ -8613,6 +8855,7 @@
       }
       if (e.target.closest('#vid-save-word-btn') && ui.videoLookupWord) {
         const entry = `- ${ui.videoLookupWord.word}: ${ui.videoLookupWord.meaning}`;
+        touchProgress('notebook');
         state.notebook = state.notebook ? (state.notebook + '\n' + entry) : entry;
         saveState();
         showToast(`Đã lưu "${ui.videoLookupWord.word}" vào Sổ tay!`);
@@ -8754,25 +8997,38 @@
         return;
       }
       if (e.target.closest('#zh-mic-btn')) {
+        if (ui.activeRecognition) { try { ui.activeRecognition.stop(); } catch (_) {} return; }
+        stopAllSpeech();
         const Ctor = getSpeechRecognitionCtor();
         if (!Ctor) { showToast('Trình duyệt chưa hỗ trợ Micro (hãy dùng Chrome hoặc Edge).'); return; }
         const curTopic = ZH_TOPICS.find(t => t.id === ui.zhTopicId) || ZH_TOPICS[0];
         const w = curTopic.words[ui.zhSpeakIdx || 0];
         try {
           const rec = new Ctor();
-          rec.lang = 'zh-CN'; rec.interimResults = false; rec.maxAlternatives = 1;
+          rec.lang = state.settings?.zhAccent === 'tw' ? 'zh-TW' : 'zh-CN';
+          rec.interimResults = false; rec.maxAlternatives = 1;
+          ui.activeRecognition = rec;
           ui.isListening = true; renderChinesePage();
+          const done = () => {
+            if (ui.activeRecognition !== rec) return false;
+            ui.activeRecognition = null;
+            ui.isListening = false;
+            return true;
+          };
           rec.onresult = (ev) => {
             const transcript = ev.results?.[0]?.[0]?.transcript || '';
-            ui.isListening = false;
-            const matched = transcript.includes(w.hanzi) || normalizeText(transcript) === normalizeText(w.hanzi);
+            if (!done()) return;
+            const hanzi = text => String(text || '').replace(/[^\u3400-\u9fff]/g, '');
+            const expected = hanzi(w?.hanzi);
+            const matched = !!expected && hanzi(transcript).includes(expected);
             ui.zhSpeakEval = { transcript, matched };
             if (matched) addXp(10, 'Phát âm tiếng Trung chuẩn lắm! (+10 XP)');
             renderChinesePage();
           };
-          rec.onerror = () => { ui.isListening = false; showToast('Chưa nghe rõ giọng đọc, hãy thử lại!'); renderChinesePage(); };
+          rec.onerror = () => { if (done()) { showToast('Chưa nghe rõ giọng đọc, hãy thử lại!'); renderChinesePage(); } };
+          rec.onend = () => { if (done()) renderChinesePage(); };
           rec.start();
-        } catch (err) { ui.isListening = false; }
+        } catch (err) { ui.activeRecognition = null; ui.isListening = false; renderChinesePage(); }
         return;
       }
       if (e.target.closest('#zh-speak-next')) {
@@ -8791,6 +9047,7 @@
       if (zhToggle) {
         const id = zhToggle.dataset.zhToggle;
         if (!Array.isArray(state.zhLearnedIds)) state.zhLearnedIds = [];
+        touchProgress('zhLearnedIds/' + id);
         if (state.zhLearnedIds.includes(id)) {
           state.zhLearnedIds = state.zhLearnedIds.filter(x => x !== id);
           saveState();
@@ -8983,6 +9240,7 @@
       const ipaMasterBtn = e.target.closest('#toggle-ipa-master-btn');
       if (ipaMasterBtn) {
         const id = ipaMasterBtn.dataset.ipaMaster;
+        touchProgress('masteredIpa/' + id);
         if (state.masteredIpa.includes(id)) { state.masteredIpa = state.masteredIpa.filter(x => x !== id); saveState(); updateHeader(); showToast('Đã bỏ đánh dấu.'); }
         else { state.masteredIpa.push(id); addXp(10, 'Đã nắm thêm 1 âm IPA! (+1 ⭐)'); }
         renderIpaTrack(); refreshIcons(); return;
@@ -9005,7 +9263,7 @@
         }
         return;
       }
-      if (e.target.id === 'notebook-textarea') { state.notebook = e.target.value; saveState(); }
+      if (e.target.id === 'notebook-textarea') { state.notebook = e.target.value; touchProgress('notebook'); saveState(); }
       if (e.target.id === 'card-recall-input' && ui.session) ui.session.typedValue = e.target.value;
       if (e.target.id === 'dictation-input' && ui.session) ui.session.inputVal = e.target.value;
       if (e.target.id === 'ai-chat-input') { ui.aiInput = e.target.value; }
@@ -9107,7 +9365,8 @@
         reader.onload = () => {
           try {
             const parsed = JSON.parse(String(reader.result || '{}'));
-            state = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...parsed };
+            state = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...parsed, resetAt: state.resetAt || 0 };
+            state.notebook = notebookText(state.notebook);
             saveState();
             updateHeader();
             showMainPage('roadmap');
@@ -9124,7 +9383,7 @@
     document.addEventListener('keydown', (e) => {
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea') {
-        if (e.key === 'Enter' && e.target.id === 'ai-chat-input') { e.preventDefault(); sendAiMessage(e.target.value); }
+        if (e.key === 'Enter' && !e.isComposing && !window.NT_HALA_TUTOR && e.target.id === 'ai-chat-input') { e.preventDefault(); sendAiMessage(e.target.value); }
         else if (e.key === 'Enter' && e.target.id === 'card-recall-input') { e.preventDefault(); checkCardRecall(); }
         else if (e.key === 'Enter' && e.target.id === 'dictation-input') {
           e.preventDefault();

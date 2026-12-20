@@ -7,7 +7,27 @@
   // Register Service Worker on HTTPS/localhost
   if ('serviceWorker' in navigator && window.location && /^https?:$/.test(window.location.protocol)) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      const sw = navigator.serviceWorker;
+      const previous = sw.controller;
+      let refreshing = false;
+      sw.addEventListener('controllerchange', () => {
+        // Upgrade an existing installation once, without losing an active exercise/call.
+        if (!previous || refreshing || !sw.controller || previous === sw.controller) return;
+        refreshing = true;
+        const busy = document.querySelector('input:focus,textarea:focus,dialog[open],body.nt-call-open') ||
+          ui.session || ui.isListening || ui.aiLoading || ui.oqDashActive || !['home','settings'].includes(state.mainNav);
+        if (!busy && cloudSyncStatus !== 'saving') location.reload();
+        else if (typeof showToast === 'function') showToast('Đã có bản cập nhật. Mở lại ứng dụng khi học xong nhé.');
+      });
+      sw.register('/sw.js', { updateViaCache: 'none' }).then(reg => {
+        let checked = Date.now();
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && Date.now() - checked > 60000) {
+            checked = Date.now();
+            reg.update().catch(() => {});
+          }
+        });
+      }).catch(() => {});
     });
   }
 
@@ -60,8 +80,7 @@
     if (instBtn) {
       instBtn.addEventListener('click', async () => {
         if (!deferredPrompt) return;
-        deferredPrompt.prompt();
-        try { await deferredPrompt.userChoice; } catch {}
+        try { await deferredPrompt.prompt(); await deferredPrompt.userChoice; } catch {}
         deferredPrompt = null;
         bar.remove();
       });
