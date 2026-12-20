@@ -542,6 +542,8 @@
     liveInterim: '',        // Live speech-to-text preview while user speaks
     liveSpeechText: '',     // Current text Nguyễn Thành AI is speaking aloud
     liveSpeechLang: 'vi',   // 'vi' | 'en' | 'zh'
+    liveSpeechVi: '',
+    liveSpeechPinyin: '',
     coachLessonId: null,
     coachStepIdx: 0,
     coachPassedSteps: {},   // { 'lessonId:stepIdx': true }
@@ -1235,7 +1237,7 @@
     stopHalaLocalAudio();
     hala.phase = 'idle';
     hala.askingInVietnamese = false;
-    hala.liveInterim = hala.liveSpeechText = '';
+    hala.liveInterim = hala.liveSpeechText = hala.liveSpeechVi = hala.liveSpeechPinyin = '';
     hala.notice = '';
     hala.ttsProvider = '';
     hala.blockedPlayback = null;
@@ -1300,7 +1302,7 @@
     let index = 0;
     const resume = () => {
       hala.phase = 'idle';
-      hala.liveSpeechText = '';
+      hala.liveSpeechText = hala.liveSpeechVi = hala.liveSpeechPinyin = '';
       renderHalaTutor();
       if (triggerAutoListen) scheduleListening(560);
     };
@@ -1320,6 +1322,8 @@
       playTutorSegment(seg, blob, token, () => {
         hala.liveSpeechText = seg.text;
         hala.liveSpeechLang = seg.lang;
+        hala.liveSpeechVi = seg.vi || '';
+        hala.liveSpeechPinyin = seg.pinyin || '';
         updateLiveRibbonDom();
         const alertsEl = document.querySelector('#hala-portal [data-call-alerts]');
         if (alertsEl) setCallList(alertsEl, renderCallNotice());
@@ -1572,10 +1576,26 @@
       writeStr(36, 'data');
       view.setUint32(40, outLen * 2, true);
       let offset = 44;
+      let peak = 0;
+      const winSize = 800; // 50ms at 16kHz
+      let winSum = 0, winCount = 0, activeWindows = 0;
       for (let i = 0; i < outLen; i++) {
         const s = Math.max(-1, Math.min(1, ch0[Math.min(ch0.length - 1, Math.floor(i * ratio))]));
+        const abs = Math.abs(s);
+        if (abs > peak) peak = abs;
+        winSum += s * s;
+        winCount++;
+        if (winCount >= winSize) {
+          if (Math.sqrt(winSum / winCount) > 0.028) activeWindows++;
+          winSum = 0;
+          winCount = 0;
+        }
         view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
         offset += 2;
+      }
+      if (winCount > 200 && Math.sqrt(winSum / winCount) > 0.028) activeWindows++;
+      if (peak < 0.05 || activeWindows < 3) {
+        return { silent: true };
       }
       const bytes = new Uint8Array(wavBuf);
       let bin = '';
@@ -1610,7 +1630,7 @@
 
     let stream = null, recorder = null, audioCtx = null, vadTimer = null, shadowRec = null, done = false;
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    let chunks = [], hasSpoken = false, speechStart = 0, startedAt = Date.now(), lastLoudAt = Date.now(), noiseFloor = 0.015;
+    let chunks = [], hasSpoken = false, speechStart = 0, loudStreak = 0, startedAt = Date.now(), lastLoudAt = Date.now(), noiseFloor = 0.018;
     let manualSubmit = false;
 
     const cleanup = () => {
@@ -1721,6 +1741,19 @@
         hala.noSpeechStreak = 0;
         blobToWav16kBase64(blob).then(wavPayload => {
           if (!current()) return;
+          if (wavPayload && wavPayload.silent) {
+            hala.phase = 'idle';
+            hala.noSpeechStreak++;
+            if (hala.handsFree && !document.hidden && hala.noSpeechStreak < 3) {
+              hala.notice = '';
+              renderHalaTutor();
+              scheduleListening(900);
+            } else {
+              hala.notice = 'Chưa nghe thấy giọng bạn — chạm micro để nói nhé.';
+              renderHalaTutor();
+            }
+            return;
+          }
           if (wavPayload && wavPayload.base64 && wavPayload.base64.length >= 200) {
             sendHalaMessage('', 0.92, true, 'bilingual', wavPayload);
             return;
@@ -1762,12 +1795,15 @@
             }
             const rms = Math.sqrt(sum / buf.length);
             const now = Date.now();
-            if (now - startedAt < 280) {
-              noiseFloor = Math.min(0.05, noiseFloor * 0.6 + rms * 0.4);
+            if (now - startedAt < 360) {
+              noiseFloor = Math.min(0.06, noiseFloor * 0.55 + rms * 0.45);
+              return;
             }
-            const threshold = Math.max(0.022, noiseFloor * 2.4);
+            const threshold = Math.max(0.04, noiseFloor * 2.7);
             if (rms > threshold) {
-              if (!hasSpoken) {
+              loudStreak++;
+              lastLoudAt = now;
+              if (!hasSpoken && loudStreak >= 3) {
                 hasSpoken = true;
                 speechStart = now;
                 if (!hala.liveInterim) {
@@ -1776,7 +1812,8 @@
                   });
                 }
               }
-              lastLoudAt = now;
+            } else {
+              loudStreak = 0;
             }
             if (hasSpoken && now - lastLoudAt >= 1350 && now - speechStart >= 420) {
               stopAndSubmit(false);
@@ -2211,6 +2248,7 @@
       if (uMsg) {
         uMsg.correction = String(replyObj.correction || '').trim();
         uMsg.betterWay = String(replyObj.betterWay || '').trim();
+        uMsg.correctionVi = String(replyObj.correctionVi || '').trim();
         uMsg.betterPinyin = String(replyObj.betterPinyin || '');
         if (uMsg.correction) uMsg.betterWay = '';
         if (replyObj.tip) uMsg.tip = String(replyObj.tip);
@@ -2237,7 +2275,12 @@
         const example = uMsg.correction || uMsg.betterWay;
         voiceSegs.push({ lang: 'vi', text: vi, rate: 1.02, pauseMs: 105 });
         if (example && cleanTtsText(example) !== cleanTtsText(spokenText)) {
-          voiceSegs.push({ lang: targetLang, text: example, rate: Math.min(0.9, hala.rate), pauseMs: 170, allowRepeat: true });
+          voiceSegs.push({
+            lang: targetLang, text: example,
+            vi: uMsg.correctionVi || uMsg.tip || vi || '',
+            pinyin: uMsg.betterPinyin || '',
+            rate: Math.min(0.9, hala.rate), pauseMs: 170, allowRepeat: true
+          });
         }
         uMsg.coachSegments = voiceSegs.slice();
       }
@@ -2898,14 +2941,16 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
     const caption = root.querySelector('[data-live-caption]');
     const pill = root.querySelector('.hr-sub-pill');
     pill.hidden = !hala.overlayShowSub || !text;
-    const translated = !speaking || !hala.liveSpeechText ||
-      (hala.liveSpeechLang !== 'vi' && text === cleanTtsText(main));
+    const isMainSpoken = !speaking || !hala.liveSpeechText || text === cleanTtsText(main);
+    const meaningText = isMainSpoken ? (item?.vi || '') : (hala.liveSpeechLang !== 'vi' ? (hala.liveSpeechVi || '') : '');
+    const pronText = isMainSpoken ? (item?.pinyin || item?.ipa || '') : (hala.liveSpeechLang !== 'vi' ? (hala.liveSpeechPinyin || '') : '');
+    const translated = Boolean(meaningText || pronText) && (!speaking || !hala.liveSpeechText || hala.liveSpeechLang !== 'vi');
     root.querySelector('[data-live-translation]').hidden = !translated;
     const changed = caption.textContent !== text;
     setCallText(caption, text);
     caption.lang = speaking && hala.liveSpeechText && hala.liveSpeechLang === 'vi' ? 'vi' : getLang();
-    setCallText(root.querySelector('[data-pronunciation]'), item?.pinyin || item?.ipa || '');
-    setCallText(root.querySelector('[data-meaning]'), item?.vi || '');
+    setCallText(root.querySelector('[data-pronunciation]'), pronText);
+    setCallText(root.querySelector('[data-meaning]'), meaningText);
     if (changed) root.querySelector('.nt-caption-stack').scrollTop = 0;
   }
 
@@ -2953,6 +2998,7 @@ Explain one specific error or missing word in Vietnamese and put the corrected s
         ).join('')}</div>` :
         `${lastUser?.text ? `<div style="font-size:12px;opacity:.82;margin-bottom:4px">🎙️ Bạn nói: <em>“${esc(lastUser.text)}”</em></div>` : ''}
          <button type="button" data-hala="speak-slow" data-val="${esc(example)}" aria-label="Nghe chậm ${esc(example)}">▶ <strong>${lastUser.correction ? 'Thử nói' : 'Tự nhiên hơn'}</strong> · ${esc(example)}</button>
+         ${lastUser.correctionVi ? `<div style="font-size:12.5px;color:#A7F3D0;margin:2px 0 4px">→ ${esc(lastUser.correctionVi)}</div>` : ''}
          <div>${esc(lastUser.viCoachVoice || lastUser.tip)}</div>`);
     }
     get('.nt-caption-stack').hidden = !hala.overlayShowSub;
