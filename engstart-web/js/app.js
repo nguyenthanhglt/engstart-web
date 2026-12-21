@@ -6518,13 +6518,25 @@
           ? `data-speak-zh="${escapeHtmlSafe(sent.target)}"`
           : `data-speak="${escapeHtmlSafe(sent.target)}"`;
 
+        const tDrill = ui.typingDrillResult && ui.typingDrillResult.slots ? ui.typingDrillResult : null;
+        const tSolved = !!(tDrill && !tDrill.idk && tDrill.matched === tDrill.total && tDrill.total > 0);
+        const tCorrectCount = ui.typingCorrectCount || 0;
+        const tDots = (word, zh) => {
+          const core = zh ? word.replace(/[\s,.!?;:。！？，、]/g, '') : word.replace(/[^a-zA-Z0-9'’-]/g, '');
+          const punct = zh ? (word.match(/[。！？，、,.!?]+$/)?.[0] || '') : (word.match(/[.,!?;:]+$/)?.[0] || '');
+          return '•'.repeat(Math.max(2, Math.min(10, core.length || 2))) + punct;
+        };
+
         el.innerHTML = `
           <div class="bg-white rounded-3xl border border-[#E6DEC9] shadow-xs p-5 sm:p-7 space-y-5 max-w-3xl mx-auto">
             <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
               <button type="button" id="typing-back-btn" class="px-3 py-1.5 rounded-xl bg-[#F6F2E9] hover:bg-[#ECE5D5] text-slate-700 text-xs font-bold flex items-center gap-1.5">
                 <i data-lucide="arrow-left" class="w-4 h-4"></i> Quay lại danh sách
               </button>
-              <div class="text-xs font-extrabold text-slate-600">${topic.icon} ${escapeHtmlSafe(topic.title)} · Câu ${idx + 1}/${topic.sentences.length}</div>
+              <div class="flex items-center gap-2.5 text-xs font-extrabold text-slate-600">
+                <span>${topic.icon} ${escapeHtmlSafe(topic.title)} · Câu ${idx + 1}/${topic.sentences.length}</span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">Đúng: ${tCorrectCount}</span>
+              </div>
               <div class="bg-slate-100 p-0.5 rounded-xl inline-flex flex-wrap gap-0.5 text-[11px] font-bold">
                 <button type="button" data-typing-mode="meaning" class="px-2.5 py-1 rounded-lg ${tMode === 'meaning' ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-600'}">🎧 Nghe + Việt</button>
                 <button type="button" data-typing-mode="hint" class="px-2.5 py-1 rounded-lg ${tMode === 'hint' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600'}">${isZh ? '👀 Hiện Pinyin & chữ' : '👀 Gợi ý chữ đầu'}</button>
@@ -6540,27 +6552,67 @@
                 ${isZh ? `<button type="button" data-speak-zh-slow="${escapeHtmlSafe(sent.target)}" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">Đọc chậm</button>` : `<button type="button" data-speak-slow="${escapeHtmlSafe(sent.target)}" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">Đọc chậm</button>`}
               </div>
 
-              ${tMode !== 'dictation' ? `<div class="text-sm font-semibold text-slate-700">Nghĩa: “${escapeHtmlSafe(sent.vi)}”</div>` : `<div class="text-xs font-semibold text-slate-500">Chế độ thử thách nghe chép — bấm Nghe câu mẫu rồi gõ lại.</div>`}
+              ${tMode !== 'dictation' ? `<div class="text-sm sm:text-base font-bold text-slate-800">Nghĩa: “${escapeHtmlSafe(sent.vi)}”</div>` : `<div class="text-xs font-semibold text-slate-500">Chế độ thử thách nghe chép — bấm Nghe câu mẫu rồi gõ lại.</div>`}
               ${isZh && sent.sub && tMode !== 'dictation' ? `<div class="text-xs font-mono font-bold text-rose-600">Pinyin: ${escapeHtmlSafe(sent.sub)}</div>` : ''}
             </div>
 
-            <!-- Live Word-by-Word Grading Display -->
-            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Chấm từng ${isZh ? 'chữ (tự bỏ qua dấu câu)' : 'từ'} khi gõ:</div>
-              <div id="typing-live-feedback" class="flex flex-wrap gap-1.5 min-h-[28px] items-center">
-                ${renderLiveTypingTokens(sent.target, typed, isZh, tMode)}
+            <div class="space-y-3">
+              <input type="text" id="typing-sentence-input" autocomplete="off" spellcheck="false" value="${escapeHtmlSafe(typed)}" placeholder="${isZh ? 'Gõ lại câu chữ Hán rồi nhấn Enter...' : 'Gõ lại câu tiếng Anh rồi nhấn Enter...'}" class="w-full h-12 px-4 rounded-2xl border-2 ${tSolved ? 'border-emerald-400 bg-emerald-50/30' : 'border-rose-300/80 focus:border-violet-500 bg-white'} text-sm sm:text-base font-semibold outline-none transition-all" />
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="typing-check-next-btn" class="px-5 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-xs transition-all">
+                  ${tSolved ? 'Câu tiếp theo · Enter →' : 'Kiểm tra · Enter'}
+                </button>
+                <button type="button" id="typing-hint-btn" class="px-4 py-2.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition-all">
+                  Gợi ý 1 từ · Tab
+                </button>
+                <button type="button" id="typing-reveal-btn" class="px-4 py-2.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition-all">
+                  Hiện đáp án
+                </button>
+              </div>
+              <div>
+                <button type="button" id="typing-skip-btn" class="text-xs font-bold text-slate-400 hover:text-slate-700 transition-colors">
+                  Bỏ qua câu này
+                </button>
               </div>
             </div>
 
-            <div class="space-y-2.5">
-              <input type="text" id="typing-sentence-input" autocomplete="off" value="${escapeHtmlSafe(typed)}" placeholder="${isZh ? 'Gõ lại câu chữ Hán (không cần gõ dấu câu)...' : 'Gõ lại câu tiếng Anh tại đây...'}" class="w-full px-4 py-3.5 rounded-2xl border-2 border-sky-200 focus:border-sky-500 bg-white text-base font-semibold outline-none" />
-              <div class="flex items-center justify-between gap-2">
-                <button type="button" id="typing-reveal-btn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Hiện đáp án</button>
-                <div class="flex items-center gap-2">
-                  <button type="button" id="typing-check-next-btn" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold shadow-xs">Kiểm tra &amp; Câu tiếp →</button>
+            ${tDrill ? `
+              <div class="rounded-2xl border border-slate-200 overflow-hidden shadow-xs animate-pop">
+                <div class="px-4 py-2.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full ${tSolved ? 'bg-emerald-400' : tDrill.idk ? 'bg-amber-400' : 'bg-rose-400'}"></span>
+                    <span>
+                      ${tDrill.idk
+                        ? `Đáp án đầy đủ (${tDrill.total} từ)`
+                        : tSolved
+                          ? `Đúng ${tDrill.matched} / ${tDrill.total} từ · Hoàn hảo! (+10 XP)`
+                          : `Đúng ${tDrill.matched} / ${tDrill.total} từ · sửa rồi kiểm tra lại`}
+                    </span>
+                  </div>
+                </div>
+                <div class="p-4 bg-white flex flex-wrap items-center gap-2">
+                  ${tDrill.slots.map(s => {
+                    if (s.status === 'ok' || tDrill.idk) {
+                      return `<span class="px-3.5 py-1.5 rounded-full text-sm font-bold ${s.status === 'ok' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-indigo-50 text-indigo-700 border border-indigo-200'}">${escapeHtmlSafe(s.word)}</span>`;
+                    }
+                    if (s.status === 'missing' || s.status === 'wrong') {
+                      return `<span class="px-3.5 py-1 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex flex-col items-center leading-tight">
+                        <span class="text-sm font-extrabold tracking-widest">${tDots(s.word, isZh)}</span>
+                        <span class="text-[10px] font-bold text-rose-500">${s.status === 'wrong' ? 'sai từ' : 'thiếu từ'}</span>
+                      </span>`;
+                    }
+                    return `<span class="px-3.5 py-1.5 rounded-full bg-slate-50 text-slate-400 border border-slate-200/80 text-sm font-extrabold tracking-widest">${tDots(s.word, isZh)}</span>`;
+                  }).join('')}
                 </div>
               </div>
-            </div>
+            ` : `
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Chấm từng ${isZh ? 'chữ (tự bỏ qua dấu câu)' : 'từ'} khi gõ:</div>
+                <div id="typing-live-feedback" class="flex flex-wrap gap-1.5 min-h-[28px] items-center">
+                  ${renderLiveTypingTokens(sent.target, typed, isZh, tMode)}
+                </div>
+              </div>
+            `}
           </div>
         `;
         refreshIcons();
@@ -8807,48 +8859,142 @@
         }
         return;
       }
+      function evalTypingDrill(targetSentence, userText, isZh) {
+        const cleanTok = (w) => isZh
+          ? w.replace(/[\s,.!?;:。！？，、“”"'()]/g, '')
+          : w.toLowerCase().replace(/[^a-z0-9']/g, '');
+        const targetWords = isZh
+          ? Array.from(String(targetSentence || '').trim()).filter(ch => !/\s/.test(ch))
+          : String(targetSentence || '').trim().split(/\s+/).filter(Boolean);
+        const userWords = isZh
+          ? Array.from(String(userText || '').trim()).filter(ch => !/\s/.test(ch))
+          : String(userText || '').trim().split(/\s+/).filter(Boolean);
+        let matched = 0;
+        let firstGap = false;
+        const slots = targetWords.map((tw, i) => {
+          const uw = userWords[i];
+          if (uw !== undefined && cleanTok(tw) === cleanTok(uw)) {
+            matched++;
+            return { word: tw, status: 'ok' };
+          }
+          if (!firstGap) {
+            firstGap = true;
+            return { word: tw, status: uw !== undefined ? 'wrong' : 'missing' };
+          }
+          return { word: tw, status: 'pending' };
+        });
+        const total = targetWords.length;
+        return { slots, matched, total, pct: total ? Math.round((matched / total) * 100) : 0 };
+      }
+
       if (e.target.closest('#typing-back-btn')) {
         ui.typingActiveTopicId = null;
         ui.typingInput = '';
+        ui.typingDrillResult = null;
         renderTypingPage();
         return;
       }
       const tModeBtn = e.target.closest('[data-typing-mode]');
       if (tModeBtn) {
         ui.typingMode = tModeBtn.dataset.typingMode;
+        ui.typingDrillResult = null;
         renderTypingPage();
         return;
       }
-      if (e.target.closest('#typing-reveal-btn')) {
+      if (e.target.closest('#typing-skip-btn')) {
         const { all } = getTypingTopics(ui.typingLang || 'en');
         const tp = all.find(t => t.id === ui.typingActiveTopicId);
         if (tp) {
-          const sent = tp.sentences[ui.typingSentenceIdx || 0];
-          ui.typingInput = sent.target;
-          renderTypingPage();
-        }
-        return;
-      }
-      if (e.target.closest('#typing-check-next-btn')) {
-        const { all } = getTypingTopics(ui.typingLang || 'en');
-        const tp = all.find(t => t.id === ui.typingActiveTopicId);
-        if (tp) {
-          const sent = tp.sentences[ui.typingSentenceIdx || 0];
-          const scored = scoreSentenceMatch(sent.target, ui.typingInput || '', ui.typingLang === 'zh');
-          if (scored.pct >= 70) {
-            window.EngStartEngagement?.record?.('correct', { lang: ui.typingLang || 'en' });
-            addXp(10, 'Gõ câu chuẩn xác (+10 XP)');
-          } else {
-            window.EngStartEngagement?.record?.('wrong', { lang: ui.typingLang || 'en' });
-          }
           ui.typingSentenceIdx = ((ui.typingSentenceIdx || 0) + 1) % tp.sentences.length;
           ui.typingInput = '';
+          ui.typingDrillResult = null;
           renderTypingPage();
           const nextSent = tp.sentences[ui.typingSentenceIdx];
           if (nextSent) {
             if (ui.typingLang === 'zh') speakChinese(nextSent.target);
             else speakText(nextSent.target);
           }
+          setTimeout(() => document.getElementById('typing-sentence-input')?.focus(), 30);
+        }
+        return;
+      }
+      if (e.target.closest('#typing-hint-btn')) {
+        const isZh = ui.typingLang === 'zh';
+        const { all } = getTypingTopics(ui.typingLang || 'en');
+        const tp = all.find(t => t.id === ui.typingActiveTopicId);
+        if (tp) {
+          const sent = tp.sentences[ui.typingSentenceIdx || 0];
+          const inp = document.getElementById('typing-sentence-input');
+          const curVal = inp ? inp.value : (ui.typingInput || '');
+          const drillNow = evalTypingDrill(sent.target, curVal, isZh);
+          const nextIdx = drillNow.slots.findIndex(s => s.status !== 'ok');
+          if (nextIdx >= 0) {
+            const prefix = drillNow.slots.slice(0, nextIdx + 1).map(s => s.word);
+            ui.typingInput = isZh ? prefix.join('') : prefix.join(' ') + ' ';
+            const updated = evalTypingDrill(sent.target, ui.typingInput.trim(), isZh);
+            ui.typingDrillResult = { ...updated, idk: false, credited: !!(ui.typingDrillResult && ui.typingDrillResult.credited) };
+          }
+          renderTypingPage();
+          setTimeout(() => {
+            const el = document.getElementById('typing-sentence-input');
+            if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+          }, 30);
+        }
+        return;
+      }
+      if (e.target.closest('#typing-reveal-btn')) {
+        const isZh = ui.typingLang === 'zh';
+        const { all } = getTypingTopics(ui.typingLang || 'en');
+        const tp = all.find(t => t.id === ui.typingActiveTopicId);
+        if (tp) {
+          const sent = tp.sentences[ui.typingSentenceIdx || 0];
+          const inp = document.getElementById('typing-sentence-input');
+          const curVal = inp ? inp.value.trim() : (ui.typingInput || '').trim();
+          const drill = evalTypingDrill(sent.target, curVal, isZh);
+          ui.typingInput = sent.target;
+          ui.typingDrillResult = { ...drill, idk: true, credited: true };
+          renderTypingPage();
+        }
+        return;
+      }
+      if (e.target.closest('#typing-check-next-btn')) {
+        const isZh = ui.typingLang === 'zh';
+        const { all } = getTypingTopics(ui.typingLang || 'en');
+        const tp = all.find(t => t.id === ui.typingActiveTopicId);
+        if (tp) {
+          if (ui.typingDrillResult && !ui.typingDrillResult.idk && ui.typingDrillResult.matched === ui.typingDrillResult.total && ui.typingDrillResult.total > 0) {
+            ui.typingSentenceIdx = ((ui.typingSentenceIdx || 0) + 1) % tp.sentences.length;
+            ui.typingInput = '';
+            ui.typingDrillResult = null;
+            renderTypingPage();
+            const nextSent = tp.sentences[ui.typingSentenceIdx];
+            if (nextSent) {
+              if (isZh) speakChinese(nextSent.target);
+              else speakText(nextSent.target);
+            }
+            setTimeout(() => document.getElementById('typing-sentence-input')?.focus(), 30);
+            return;
+          }
+          const sent = tp.sentences[ui.typingSentenceIdx || 0];
+          const inp = document.getElementById('typing-sentence-input');
+          const val = inp ? inp.value.trim() : (ui.typingInput || '').trim();
+          ui.typingInput = val;
+          const drill = evalTypingDrill(sent.target, val, isZh);
+          const alreadyCredited = !!(ui.typingDrillResult && ui.typingDrillResult.credited);
+          const isPerfect = drill.total > 0 && drill.matched === drill.total;
+          ui.typingDrillResult = { ...drill, idk: false, credited: alreadyCredited || isPerfect };
+          if (isPerfect && !alreadyCredited) {
+            ui.typingCorrectCount = (ui.typingCorrectCount || 0) + 1;
+            window.EngStartEngagement?.record?.('correct', { lang: ui.typingLang || 'en' });
+            addXp(10, 'Gõ câu chuẩn xác 100% (+10 XP)');
+          } else if (!isPerfect) {
+            window.EngStartEngagement?.record?.('wrong', { lang: ui.typingLang || 'en' });
+          }
+          renderTypingPage();
+          setTimeout(() => {
+            const el = document.getElementById('typing-sentence-input');
+            if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+          }, 30);
         }
         return;
       }
@@ -9811,6 +9957,16 @@
     });
 
 document.addEventListener('keydown', (e) => {
+  if (e.target && e.target.id === 'typing-sentence-input') {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('typing-check-next-btn')?.click();
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      document.getElementById('typing-hint-btn')?.click();
+    }
+    return;
+  }
   if (e.target && e.target.id === 'oq-trans-input') {
     if (e.key === 'Enter') {
       e.preventDefault();
