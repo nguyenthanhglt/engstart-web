@@ -2511,70 +2511,105 @@
           ? `data-speak-zh="${item.exampleTarget.replace(/"/g, '&quot;')}"`
           : `data-speak="${item.exampleTarget.replace(/"/g, '&quot;')}"`;
 
+        const drill = ui.oqTransResult && ui.oqTransResult.slots ? ui.oqTransResult : null;
+        const solvedAll = !!(drill && !drill.idk && drill.matched === drill.total && drill.total > 0);
+        const correctStreak = ui.oqTransCorrectCount || 0;
+        const dotsForWord = (word, zh) => {
+          const core = zh ? word.replace(/[\s,.!?;:。！？，、]/g, '') : word.replace(/[^a-zA-Z0-9'’-]/g, '');
+          const punct = zh ? (word.match(/[。！？，、,.!?]+$/)?.[0] || '') : (word.match(/[.,!?;:]+$/)?.[0] || '');
+          return '•'.repeat(Math.max(2, Math.min(10, core.length || 2))) + punct;
+        };
+
         return `
-          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <div class="text-xs font-bold uppercase tracking-wider text-indigo-600">Học từ nào, nói &amp; dịch từ đó (OpenQuiz)</div>
-                <h2 class="text-lg font-extrabold text-slate-900">Luyện dịch câu &amp; đặt câu dùng từ mục tiêu</h2>
-              </div>
-              <div class="flex items-center gap-2">
-                <div class="bg-slate-100 p-1 rounded-xl inline-flex text-xs font-bold">
-                  <button type="button" data-oq-lang="en" class="px-3 py-1.5 rounded-lg ${!isZh ? 'bg-white text-indigo-600 shadow-2xs' : 'text-slate-600'}">Tiếng Anh</button>
-                  <button type="button" data-oq-lang="zh" class="px-3 py-1.5 rounded-lg ${isZh ? 'bg-white text-rose-600 shadow-2xs' : 'text-slate-600'}">Tiếng Trung</button>
+          <div class="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-5 sm:p-7 space-y-5 max-w-2xl mx-auto">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <span class="text-[11px] font-extrabold uppercase tracking-wider text-violet-600">
+                  DỊCH SANG ${isZh ? 'TIẾNG TRUNG' : 'TIẾNG ANH'}
+                </span>
+                <div class="bg-slate-100 p-0.5 rounded-lg inline-flex text-[11px] font-bold">
+                  <button type="button" data-oq-lang="en" class="px-2.5 py-1 rounded-md ${!isZh ? 'bg-white text-indigo-600 shadow-2xs' : 'text-slate-500'}">Anh</button>
+                  <button type="button" data-oq-lang="zh" class="px-2.5 py-1 rounded-md ${isZh ? 'bg-white text-rose-600 shadow-2xs' : 'text-slate-500'}">Trung</button>
                 </div>
-                <button type="button" id="oq-trans-next-btn" class="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700">Đổi câu khác ↻</button>
               </div>
+              <span class="text-xs font-bold text-slate-500">Đúng: <strong class="text-slate-900">${correctStreak}</strong></span>
             </div>
 
-            <div class="p-4 sm:p-5 rounded-2xl bg-indigo-50/50 border border-indigo-100 space-y-2.5">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-extrabold ${isZh ? 'text-rose-700' : 'text-indigo-700'}">
-                  Từ bắt buộc dùng: ${item.target} (${item.sub})
+            <div class="space-y-2">
+              <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug">
+                ${item.exampleVi}
+              </h2>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-100 font-bold ${isZh ? 'text-rose-700' : 'text-indigo-700'}">
+                  Từ mục tiêu: ${item.target} (${item.sub})
                 </span>
-                <span class="text-xs font-semibold text-slate-500">— ${item.vi}</span>
-              </div>
-              <div class="text-base sm:text-lg font-extrabold text-slate-900 pt-1">
-                Dịch câu này sang ${isZh ? 'Tiếng Trung' : 'Tiếng Anh'}: “${item.exampleVi}”
+                <span class="text-slate-500 font-medium">— ${item.vi}</span>
               </div>
             </div>
 
             <div class="space-y-3">
               <div class="flex items-center gap-2">
-                <button type="button" id="oq-trans-mic-btn" class="px-3.5 h-11 rounded-xl ${ui.speechListening ? 'bg-rose-600 text-white animate-pulse shadow-sm' : 'bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200'} flex items-center justify-center gap-1.5 shrink-0 text-xs font-extrabold transition-all" title="${ui.speechListening ? 'Bấm để dừng ghi âm' : 'Bấm Micro để đọc thay vì gõ'}">
+                <button type="button" id="oq-trans-mic-btn" class="px-3.5 h-12 rounded-2xl ${ui.speechListening ? 'bg-rose-600 text-white animate-pulse shadow-sm' : 'bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200'} flex items-center justify-center gap-1.5 shrink-0 text-xs font-extrabold transition-all" title="${ui.speechListening ? 'Bấm để dừng ghi âm' : 'Bấm Micro để đọc thay vì gõ'}">
                   <i data-lucide="${ui.speechListening ? 'square' : 'mic'}" class="w-4 h-4"></i>
-                  <span>${ui.speechListening ? 'Đang nghe...' : 'Nói'}</span>
+                  <span>${ui.speechListening ? 'Dừng' : 'Nói'}</span>
                 </button>
-                <input type="text" id="oq-trans-input" value="${(ui.oqTransInput || '').replace(/"/g, '&quot;')}" placeholder="${isZh ? 'Gõ chữ Hán hoặc bấm nút Nói...' : 'Gõ câu tiếng Anh hoặc bấm nút Nói...'}" class="flex-1 min-w-0 px-4 py-3 rounded-xl border ${ui.speechListening ? 'border-rose-400 ring-2 ring-rose-100' : 'border-slate-200'} text-sm outline-none focus:border-indigo-500" />
+                <input type="text" id="oq-trans-input" value="${(ui.oqTransInput || '').replace(/"/g, '&quot;')}" autocomplete="off" spellcheck="false" placeholder="${isZh ? 'Gõ câu tiếng Trung rồi nhấn Enter...' : 'Gõ câu tiếng Anh rồi nhấn Enter...'}" class="flex-1 min-w-0 h-12 px-4 rounded-2xl border-2 ${ui.speechListening ? 'border-rose-400 ring-2 ring-rose-100' : solvedAll ? 'border-emerald-400 bg-emerald-50/30' : 'border-rose-300/80 focus:border-violet-500'} text-sm sm:text-base font-medium text-slate-900 outline-none transition-all" />
               </div>
               <div id="oq-trans-mic-status" class="text-xs font-bold ${ui.speechListening ? 'text-rose-600' : 'hidden'}">
-                🔴 Đang nghe giọng ${isZh ? 'Tiếng Trung' : 'Tiếng Anh'}... Hãy đọc rõ câu, chữ sẽ hiện trực tiếp vào ô trên (bấm lại nút để dừng).
+                🔴 Đang nghe giọng ${isZh ? 'Tiếng Trung' : 'Tiếng Anh'}... Đọc xong bấm lại nút để dừng.
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button type="button" id="oq-trans-check-btn" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold">Kiểm tra &amp; Sửa lỗi</button>
-                <button type="button" id="oq-trans-idk-btn" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold">Tôi không biết (Xem đáp án)</button>
+
+              <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                <button type="button" id="oq-trans-check-btn" class="px-5 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-xs transition-all">
+                  ${solvedAll ? 'Câu tiếp theo · Enter →' : 'Kiểm tra · Enter'}
+                </button>
+                <button type="button" id="oq-trans-hint-btn" class="px-4 py-2.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition-all">
+                  Gợi ý 1 từ · Tab
+                </button>
+                <button type="button" id="oq-trans-idk-btn" class="px-4 py-2.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition-all">
+                  Hiện đáp án
+                </button>
+              </div>
+              <div>
+                <button type="button" id="oq-trans-next-btn" class="text-xs font-bold text-slate-400 hover:text-slate-700 transition-colors">
+                  Bỏ qua câu này
+                </button>
               </div>
             </div>
 
-            ${ui.oqTransResult ? `
-              <div class="p-4 rounded-2xl border ${ui.oqTransResult.pct >= 75 ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} space-y-2.5 animate-pop">
-                <div class="flex flex-wrap items-center justify-between gap-2">
+            ${drill ? `
+              <div class="rounded-2xl border border-slate-200 overflow-hidden shadow-xs animate-pop">
+                <div class="px-4 py-2.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                   <div class="flex items-center gap-2">
-                    <span class="text-xs font-extrabold ${ui.oqTransResult.pct >= 75 ? 'text-emerald-800' : 'text-amber-800'}">
-                      ${ui.oqTransResult.idk ? 'Đáp án mẫu để bạn ghi nhớ:' : `Độ chính xác: ${ui.oqTransResult.pct}%`}
+                    <span class="w-2 h-2 rounded-full ${solvedAll ? 'bg-emerald-400' : drill.idk ? 'bg-amber-400' : 'bg-rose-400'}"></span>
+                    <span>
+                      ${drill.idk
+                        ? `Đáp án đầy đủ (${drill.total} từ)`
+                        : solvedAll
+                          ? `Đúng ${drill.matched} / ${drill.total} từ · Hoàn hảo! (+10 XP)`
+                          : `Đúng ${drill.matched} / ${drill.total} từ · sửa rồi kiểm tra lại`}
                     </span>
-                    ${ui.oqTransResult.usedTarget ? `<span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">✓ Đã dùng đúng từ "${item.target}"</span>` : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold">Chưa thấy từ "${item.target}"</span>`}
                   </div>
-                  <button type="button" ${speakAttr} class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-indigo-600 text-xs font-bold flex items-center gap-1">
-                    <i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Nghe câu chuẩn
-                  </button>
+                  ${(solvedAll || drill.idk) ? `
+                    <button type="button" ${speakAttr} class="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1">
+                      <i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Nghe câu chuẩn
+                    </button>
+                  ` : ''}
                 </div>
-                <div class="text-sm font-extrabold text-slate-900">${item.exampleTarget}</div>
-                ${ui.oqTransResult.tokens && ui.oqTransResult.tokens.length ? `
-                  <div class="flex flex-wrap gap-1.5 pt-1">
-                    ${ui.oqTransResult.tokens.map(t => `<span class="px-2 py-0.5 rounded-md text-xs font-bold ${t.ok ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700 line-through'}">${t.word}</span>`).join('')}
-                  </div>
-                ` : ''}
+                <div class="p-4 bg-white flex flex-wrap items-center gap-2">
+                  ${drill.slots.map(s => {
+                    if (s.status === 'ok' || drill.idk) {
+                      return `<span class="px-3.5 py-1.5 rounded-full text-sm font-bold ${s.status === 'ok' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-indigo-50 text-indigo-700 border border-indigo-200'}">${s.word}</span>`;
+                    }
+                    if (s.status === 'missing' || s.status === 'wrong') {
+                      return `<span class="px-3.5 py-1 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex flex-col items-center leading-tight">
+                        <span class="text-sm font-extrabold tracking-widest">${dotsForWord(s.word, isZh)}</span>
+                        <span class="text-[10px] font-bold text-rose-500">${s.status === 'wrong' ? 'sai từ' : 'thiếu từ'}</span>
+                      </span>`;
+                    }
+                    return `<span class="px-3.5 py-1.5 rounded-full bg-slate-50 text-slate-400 border border-slate-200/80 text-sm font-extrabold tracking-widest">${dotsForWord(s.word, isZh)}</span>`;
+                  }).join('')}
+                </div>
               </div>
             ` : ''}
           </div>
@@ -8885,24 +8920,95 @@
         reRenderActive();
         return;
       }
+      function evaluateOqTransDrill(targetSentence, userText, isZh) {
+        const cleanTok = (w) => isZh
+          ? w.replace(/[\s,.!?;:。！？，、“”"'()]/g, '')
+          : w.toLowerCase().replace(/[^a-z0-9']/g, '');
+        const targetWords = isZh
+          ? Array.from(String(targetSentence || '').trim()).filter(ch => !/\s/.test(ch))
+          : String(targetSentence || '').trim().split(/\s+/).filter(Boolean);
+        const userWords = isZh
+          ? Array.from(String(userText || '').trim()).filter(ch => !/\s/.test(ch))
+          : String(userText || '').trim().split(/\s+/).filter(Boolean);
+        let matched = 0;
+        let firstGapMarked = false;
+        const slots = targetWords.map((tw, i) => {
+          const uw = userWords[i];
+          const ok = uw !== undefined && cleanTok(tw) === cleanTok(uw);
+          if (ok) {
+            matched++;
+            return { word: tw, status: 'ok' };
+          }
+          if (!firstGapMarked) {
+            firstGapMarked = true;
+            return { word: tw, status: uw !== undefined ? 'wrong' : 'missing' };
+          }
+          return { word: tw, status: 'pending' };
+        });
+        const total = targetWords.length;
+        const pct = total ? Math.round((matched / total) * 100) : 0;
+        return { slots, matched, total, pct };
+      }
+
       if (e.target.closest('#oq-trans-check-btn')) {
-        const inp = document.getElementById('oq-trans-input');
-        const val = inp ? inp.value.trim() : '';
-        ui.oqTransInput = val;
         const isZh = (ui.oqLang || 'en') === 'zh';
         const pool = getOqPool(ui.oqLang || 'en');
         const item = pool[ui.oqTransIdx || 0];
-        const scored = scoreSentenceMatch(item.exampleTarget, val, isZh);
-        const usedTarget = isZh
-          ? val.includes(item.target)
-          : val.toLowerCase().includes(item.target.toLowerCase());
-        ui.oqTransResult = { ...scored, usedTarget, idk: false };
-        if (scored.pct >= 75 || usedTarget) addXp(10, 'Dịch & đặt câu chuẩn (+10 XP)');
+        if (ui.oqTransResult && !ui.oqTransResult.idk && ui.oqTransResult.matched === ui.oqTransResult.total && ui.oqTransResult.total > 0) {
+          ui.oqTransIdx = (ui.oqTransIdx + 1) % pool.length;
+          ui.oqTransInput = '';
+          ui.oqTransResult = null;
+          if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage();
+          setTimeout(() => document.getElementById('oq-trans-input')?.focus(), 30);
+          return;
+        }
+        const inp = document.getElementById('oq-trans-input');
+        const val = inp ? inp.value.trim() : '';
+        ui.oqTransInput = val;
+        const drill = evaluateOqTransDrill(item.exampleTarget, val, isZh);
+        const alreadyCredited = !!(ui.oqTransResult && ui.oqTransResult.credited);
+        const isPerfect = drill.total > 0 && drill.matched === drill.total;
+        ui.oqTransResult = { ...drill, idk: false, credited: alreadyCredited || isPerfect };
+        if (isPerfect && !alreadyCredited) {
+          ui.oqTransCorrectCount = (ui.oqTransCorrectCount || 0) + 1;
+          addXp(10, 'Dịch câu chính xác 100% (+10 XP)');
+        }
         if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage();
+        setTimeout(() => {
+          const el = document.getElementById('oq-trans-input');
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+        }, 30);
+        return;
+      }
+      if (e.target.closest('#oq-trans-hint-btn')) {
+        const isZh = (ui.oqLang || 'en') === 'zh';
+        const pool = getOqPool(ui.oqLang || 'en');
+        const item = pool[ui.oqTransIdx || 0];
+        const inp = document.getElementById('oq-trans-input');
+        const curVal = inp ? inp.value : (ui.oqTransInput || '');
+        const drillNow = evaluateOqTransDrill(item.exampleTarget, curVal, isZh);
+        const nextIdx = drillNow.slots.findIndex(s => s.status !== 'ok');
+        if (nextIdx >= 0) {
+          const prefixWords = drillNow.slots.slice(0, nextIdx + 1).map(s => s.word);
+          ui.oqTransInput = isZh ? prefixWords.join('') : prefixWords.join(' ') + ' ';
+          const updated = evaluateOqTransDrill(item.exampleTarget, ui.oqTransInput.trim(), isZh);
+          ui.oqTransResult = { ...updated, idk: false, credited: !!(ui.oqTransResult && ui.oqTransResult.credited) };
+        }
+        if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage();
+        setTimeout(() => {
+          const el = document.getElementById('oq-trans-input');
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+        }, 30);
         return;
       }
       if (e.target.closest('#oq-trans-idk-btn')) {
-        ui.oqTransResult = { pct: 0, tokens: [], usedTarget: false, idk: true };
+        const isZh = (ui.oqLang || 'en') === 'zh';
+        const pool = getOqPool(ui.oqLang || 'en');
+        const item = pool[ui.oqTransIdx || 0];
+        const inp = document.getElementById('oq-trans-input');
+        const curVal = inp ? inp.value.trim() : (ui.oqTransInput || '');
+        const drill = evaluateOqTransDrill(item.exampleTarget, curVal, isZh);
+        ui.oqTransResult = { ...drill, idk: true, credited: true };
         if (state.mainNav === 'reading') renderAioReadingPage(); else renderReviewPage();
         return;
       }
@@ -9703,3 +9809,15 @@
       showMainPage(state.mainNav || 'roadmap');
       setupAuthSession();
     });
+
+document.addEventListener('keydown', (e) => {
+  if (e.target && e.target.id === 'oq-trans-input') {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('oq-trans-check-btn')?.click();
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      document.getElementById('oq-trans-hint-btn')?.click();
+    }
+  }
+});
