@@ -76,12 +76,12 @@ async function callGeminiSmart(prompt, apiKey, opts = {}) {
   if (!apiKey) throw new Error('NO_KEY');
   const started = Date.now();
   const hasAudio = Boolean(opts.audio && opts.audio.data);
-  const deadline = started + (hasAudio ? 13500 : (opts.live ? 7200 : 16500));
+  const deadline = started + (hasAudio ? 22000 : (opts.live ? 7200 : 16500));
   const configured = (process.env.GEMINI_CHAT_MODEL || '').trim().replace(/^models\//, '');
   const names = hasAudio
     ? [
         /^[a-zA-Z0-9._-]+$/.test(configured) && configured,
-        'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.1-flash-lite',
+        'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.1-flash-lite',
         ...(cachedModels?.list || []).filter(n => /flash(-lite)?$/i.test(n))
       ]
     : [
@@ -118,7 +118,7 @@ async function callGeminiSmart(prompt, apiKey, opts = {}) {
             contents: [{ role: 'user', parts: userParts }],
             generationConfig
           })
-        }, Math.min(remaining, hasAudio ? 8500 : (opts.live ? 3900 : 9500))
+        }, Math.min(remaining, hasAudio ? 12000 : (opts.live ? 3900 : 9500))
       );
       if (!response.ok) {
         const detail = await response.text();

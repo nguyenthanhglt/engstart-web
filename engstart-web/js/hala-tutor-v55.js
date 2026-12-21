@@ -1555,10 +1555,45 @@
     try {
       const arr = await blob.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arr);
-      const targetRate = 16000;
+      const targetRate = 8000; // Lightweight telephone-grade speech (2x smaller, ~4x faster upload & Gemini decode)
       const ratio = decoded.sampleRate / targetRate;
-      const outLen = Math.max(1, Math.floor(decoded.length / ratio));
+      const fullLen = Math.max(1, Math.floor(decoded.length / ratio));
       const ch0 = decoded.getChannelData(0);
+      const samples = new Float32Array(fullLen);
+      let peak = 0;
+      const winSize = 400; // 50ms at 8kHz
+      let winSum = 0, winCount = 0, activeWindows = 0;
+      let firstActive = -1, lastActive = -1;
+      for (let i = 0; i < fullLen; i++) {
+        const s = Math.max(-1, Math.min(1, ch0[Math.min(ch0.length - 1, Math.floor(i * ratio))]));
+        samples[i] = s;
+        const abs = Math.abs(s);
+        if (abs > peak) peak = abs;
+        winSum += s * s;
+        winCount++;
+        if (winCount >= winSize) {
+          if (Math.sqrt(winSum / winCount) > 0.028) {
+            activeWindows++;
+            if (firstActive === -1) firstActive = Math.max(0, i - winSize);
+            lastActive = i;
+          }
+          winSum = 0;
+          winCount = 0;
+        }
+      }
+      if (winCount > 100 && Math.sqrt(winSum / winCount) > 0.028) {
+        activeWindows++;
+        if (firstActive === -1) firstActive = Math.max(0, fullLen - winCount);
+        lastActive = fullLen - 1;
+      }
+      if (peak < 0.05 || activeWindows < 3 || firstActive === -1) {
+        return { silent: true };
+      }
+      // Trim leading/trailing silence with 250ms padding
+      const pad = Math.floor(targetRate * 0.25);
+      const trimStart = Math.max(0, firstActive - pad);
+      const trimEnd = Math.min(fullLen, lastActive + pad);
+      const outLen = Math.max(1, trimEnd - trimStart);
       const wavBuf = new ArrayBuffer(44 + outLen * 2);
       const view = new DataView(wavBuf);
       const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
@@ -1576,26 +1611,10 @@
       writeStr(36, 'data');
       view.setUint32(40, outLen * 2, true);
       let offset = 44;
-      let peak = 0;
-      const winSize = 800; // 50ms at 16kHz
-      let winSum = 0, winCount = 0, activeWindows = 0;
-      for (let i = 0; i < outLen; i++) {
-        const s = Math.max(-1, Math.min(1, ch0[Math.min(ch0.length - 1, Math.floor(i * ratio))]));
-        const abs = Math.abs(s);
-        if (abs > peak) peak = abs;
-        winSum += s * s;
-        winCount++;
-        if (winCount >= winSize) {
-          if (Math.sqrt(winSum / winCount) > 0.028) activeWindows++;
-          winSum = 0;
-          winCount = 0;
-        }
+      for (let i = trimStart; i < trimEnd; i++) {
+        const s = samples[i];
         view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
         offset += 2;
-      }
-      if (winCount > 200 && Math.sqrt(winSum / winCount) > 0.028) activeWindows++;
-      if (peak < 0.05 || activeWindows < 3) {
-        return { silent: true };
       }
       const bytes = new Uint8Array(wavBuf);
       let bin = '';
@@ -2339,7 +2358,7 @@
         const data = await fetchTutor('/api/chat', {
           signal: request.signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params)
-        }, hasAudio ? 14500 : 8500);
+        }, hasAudio ? 24000 : 8500);
         if (!active()) return;
         if (hasAudio && (data?.noSpeech || !String(data?.transcript || '').trim())) {
           pendingChat = null;

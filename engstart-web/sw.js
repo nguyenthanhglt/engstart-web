@@ -1,5 +1,5 @@
-/* EngStart PWA Service Worker v84 — Safe network-first so updates always apply immediately */
-const CACHE_NAME = 'nt-engstart-pwa-v84';
+/* EngStart PWA Service Worker v86 — Safe network-first so updates always apply immediately */
+const CACHE_NAME = 'nt-engstart-pwa-v86';
 
 self.addEventListener('install', event => {
   event.waitUntil(self.skipWaiting());
