@@ -576,6 +576,331 @@
     `;
   }
 
+
+  /* =========================================================
+     v89 · CÂY HỌC TẬP (LEARNING TREE — 6 GIAI ĐOẠN THEO TỔNG XP)
+     ========================================================= */
+  const LEARNING_TREE_STAGES = [
+    {
+      id: 'seed',
+      name: 'Hạt giống',
+      minXp: 0,
+      tagline: 'Hạt giống tri thức đã được gieo xuống đất lành.',
+      tip: 'Học bài, gõ câu hoặc nói chuyện cùng Cô giáo AI để nảy mầm nhé!'
+    },
+    {
+      id: 'sprout',
+      name: 'Mầm non',
+      minXp: 150,
+      tagline: 'Hai chiếc lá non xanh biếc đầu tiên vừa vươn lên đón nắng.',
+      tip: 'Duy trì mỗi ngày vài phút để thân cây cứng cáp hơn.'
+    },
+    {
+      id: 'sapling',
+      name: 'Cây non',
+      minXp: 500,
+      tagline: 'Thân cây đã đứng vững với nhiều nhánh lá xanh mát.',
+      tip: 'Rễ đang bám sâu — vốn từ Anh & Trung của bạn đang lớn nhanh!'
+    },
+    {
+      id: 'young_tree',
+      name: 'Cây xanh',
+      minXp: 1500,
+      tagline: 'Tán lá sum suê vươn rộng, tràn đầy sức sống Mệnh Mộc.',
+      tip: 'Tiếp tục tích XP để cây sớm kết những nụ hoa vàng kim đầu tiên.'
+    },
+    {
+      id: 'blooming',
+      name: 'Cây ra hoa',
+      minXp: 3500,
+      tagline: 'Hoa vàng kim & hồng phấn nở rộ khắp tán cây rực rỡ.',
+      tip: 'Chỉ một chặng nữa thôi là chạm mốc Đại thụ cổ thụ rồi!'
+    },
+    {
+      id: 'ancient',
+      name: 'Đại thụ Mệnh Mộc',
+      minXp: 7500,
+      tagline: 'Cây đại thụ vững chãi, tỏa bóng xanh ngọc lục bảo & kết trái ngọt.',
+      tip: 'Bạn đã đạt đỉnh cao khu vườn học tập — tiếp tục nuôi dưỡng mỗi ngày nhé!'
+    }
+  ];
+
+  let treeModalOpen = false;
+  let treePreviewIdx = null;
+  let treeTouchStartX = 0;
+
+  function getTreeProgress(totalXp) {
+    const xp = Math.max(0, Math.floor(Number(totalXp) || 0));
+    let stageIdx = 0;
+    for (let i = LEARNING_TREE_STAGES.length - 1; i >= 0; i--) {
+      if (xp >= LEARNING_TREE_STAGES[i].minXp) {
+        stageIdx = i;
+        break;
+      }
+    }
+    const cur = LEARNING_TREE_STAGES[stageIdx];
+    const next = LEARNING_TREE_STAGES[stageIdx + 1] || null;
+    const maxStageXp = LEARNING_TREE_STAGES[LEARNING_TREE_STAGES.length - 1].minXp;
+    const overallPct = Math.min(100, Math.round((xp / maxStageXp) * 100));
+    const stagePct = next
+      ? Math.min(100, Math.max(0, Math.round(((xp - cur.minXp) / (next.minXp - cur.minXp)) * 100)))
+      : 100;
+    const remaining = next ? Math.max(0, next.minXp - xp) : 0;
+    return { xp, stageIdx, cur, next, maxStageXp, overallPct, stagePct, remaining };
+  }
+
+  function renderTreeSvg(stageIdx, variant) {
+    const isCard = variant === 'card';
+    const uid = `t89_${variant}_${stageIdx}`;
+
+    const sceneBg = isCard ? `
+      <defs>
+        <linearGradient id="${uid}_sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#87D4F5"/>
+          <stop offset="100%" stop-color="#C8EFFF"/>
+        </linearGradient>
+        <linearGradient id="${uid}_hill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#76C87A"/>
+          <stop offset="100%" stop-color="#4FA760"/>
+        </linearGradient>
+      </defs>
+      <rect width="160" height="160" fill="url(#${uid}_sky)"/>
+      <g fill="#FFFFFF" opacity="0.88">
+        <ellipse cx="32" cy="34" rx="18" ry="8"/>
+        <ellipse cx="42" cy="30" rx="12" ry="7"/>
+        <ellipse cx="128" cy="40" rx="16" ry="7"/>
+        <ellipse cx="137" cy="37" rx="10" ry="6"/>
+      </g>
+      <path d="M0 112 Q45 90 95 108 T160 100 L160 160 L0 160 Z" fill="#8CD784"/>
+      <path d="M0 124 Q60 110 120 124 T160 120 L160 160 L0 160 Z" fill="url(#${uid}_hill)"/>
+      <path d="M98 110 Q114 126 106 160 L124 160 Q130 128 112 108 Z" fill="#E8D7A7" opacity="0.85"/>
+      <ellipse cx="80" cy="136" rx="40" ry="12" fill="#D5A67E"/>
+      <ellipse cx="80" cy="137" rx="33" ry="8" fill="#C48F65"/>
+      <!-- Little red watering can & flowers -->
+      <g transform="translate(10,111) scale(0.72)">
+        <rect x="6" y="10" width="18" height="14" rx="4" fill="#F06B5E"/>
+        <path d="M24 14 L34 8 L36 11 L24 19 Z" fill="#F06B5E"/>
+        <path d="M6 12 C0 12 0 22 6 22" fill="none" stroke="#E05245" stroke-width="3"/>
+      </g>
+      <circle cx="24" cy="146" r="4" fill="#F87171"/><circle cx="24" cy="146" r="1.6" fill="#FDE047"/>
+      <circle cx="136" cy="143" r="4" fill="#FBBF24"/><circle cx="136" cy="143" r="1.6" fill="#FFFFFF"/>
+    ` : `
+      <ellipse cx="80" cy="138" rx="46" ry="11" fill="currentColor" opacity="0.14"/>
+      <ellipse cx="80" cy="138" rx="30" ry="6.5" fill="#9A6B49" opacity="0.32"/>
+    `;
+
+    let treeBody = '';
+    if (stageIdx === 0) {
+      // Hạt giống
+      treeBody = `
+        <g class="eg89-svg-sway">
+          <ellipse cx="80" cy="135" rx="13" ry="8.5" fill="#B57B4C"/>
+          <ellipse cx="77" cy="132" rx="6" ry="3.2" fill="#D7A172" opacity="0.75"/>
+          <path d="M74 137 Q80 140 86 136" fill="none" stroke="#8A5730" stroke-width="1.6" stroke-linecap="round"/>
+        </g>
+      `;
+    } else if (stageIdx === 1) {
+      // Mầm non
+      treeBody = `
+        <g class="eg89-svg-sway">
+          <path d="M80 136 Q79 116 80 100" fill="none" stroke="#4D9E52" stroke-width="5" stroke-linecap="round"/>
+          <path d="M80 108 C63 106 54 94 60 85 C70 84 78 94 80 106 Z" fill="#5CC462"/>
+          <path d="M80 104 C98 100 108 87 100 78 C89 79 82 90 80 102 Z" fill="#3FA64C"/>
+          <path d="M64 90 Q72 96 78 104" fill="none" stroke="#A7F3D0" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/>
+          <path d="M96 84 Q88 92 81 101" fill="none" stroke="#A7F3D0" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/>
+        </g>
+      `;
+    } else if (stageIdx === 2) {
+      // Cây non
+      treeBody = `
+        <g class="eg89-svg-sway">
+          <path d="M75 137 Q78 112 78 86 L83 86 Q83 112 86 137 Z" fill="#9A643B"/>
+          <path d="M79 106 L64 94" stroke="#9A643B" stroke-width="4" stroke-linecap="round"/>
+          <path d="M82 98 L98 88" stroke="#9A643B" stroke-width="3.8" stroke-linecap="round"/>
+          <circle cx="80" cy="72" r="22" fill="#4BB359"/>
+          <circle cx="62" cy="86" r="15" fill="#63C76A"/>
+          <circle cx="99" cy="83" r="15" fill="#3D9C4B"/>
+          <circle cx="75" cy="64" r="9" fill="#86DF83" opacity="0.55"/>
+        </g>
+      `;
+    } else if (stageIdx === 3) {
+      // Cây xanh
+      treeBody = `
+        <g class="eg89-svg-sway">
+          <path d="M71 138 Q76 112 75 78 L86 78 Q85 112 91 138 Q81 134 71 138 Z" fill="#8F5934"/>
+          <path d="M77 100 L56 84" stroke="#8F5934" stroke-width="5.5" stroke-linecap="round"/>
+          <path d="M84 96 L104 82" stroke="#8F5934" stroke-width="5.5" stroke-linecap="round"/>
+          <circle cx="54" cy="76" r="22" fill="#46A856"/>
+          <circle cx="106" cy="76" r="22" fill="#378F47"/>
+          <circle cx="80" cy="56" r="28" fill="#52BA60"/>
+          <circle cx="68" cy="74" r="20" fill="#68CC71"/>
+          <circle cx="94" cy="74" r="19" fill="#46A856"/>
+          <ellipse cx="74" cy="46" rx="13" ry="7" fill="#92E68F" opacity="0.55"/>
+        </g>
+      `;
+    } else if (stageIdx === 4) {
+      // Cây ra hoa
+      treeBody = `
+        <g class="eg89-svg-sway">
+          <path d="M68 139 Q75 112 74 75 L87 75 Q86 112 94 139 Q81 134 68 139 Z" fill="#854F2D"/>
+          <path d="M76 98 L53 80" stroke="#854F2D" stroke-width="6" stroke-linecap="round"/>
+          <path d="M85 94 L108 78" stroke="#854F2D" stroke-width="6" stroke-linecap="round"/>
+          <circle cx="50" cy="74" r="24" fill="#3F9E52"/>
+          <circle cx="110" cy="74" r="24" fill="#2F8542"/>
+          <circle cx="80" cy="50" r="30" fill="#4BB55D"/>
+          <circle cx="66" cy="72" r="22" fill="#5EC96B"/>
+          <circle cx="95" cy="72" r="21" fill="#3FA252"/>
+          <!-- Golden & pink blossoms -->
+          <g>
+            <circle cx="60" cy="58" r="5.5" fill="#FDE047"/><circle cx="60" cy="58" r="2.2" fill="#F59E0B"/>
+            <circle cx="96" cy="52" r="5.5" fill="#F9A8D4"/><circle cx="96" cy="52" r="2.2" fill="#FDE047"/>
+            <circle cx="80" cy="36" r="5.5" fill="#FEF08A"/><circle cx="80" cy="36" r="2.2" fill="#EA580C"/>
+            <circle cx="48" cy="77" r="5" fill="#FBCFE8"/><circle cx="48" cy="77" r="2" fill="#F59E0B"/>
+            <circle cx="109" cy="75" r="5" fill="#FDE047"/><circle cx="109" cy="75" r="2" fill="#D97706"/>
+            <circle cx="78" cy="70" r="5" fill="#F9A8D4"/><circle cx="78" cy="70" r="2" fill="#FEF08A"/>
+          </g>
+        </g>
+      `;
+    } else {
+      // Đại thụ Mệnh Mộc
+      treeBody = `
+        <g class="eg89-svg-sway">
+          <circle cx="80" cy="64" r="54" fill="#10B981" opacity="0.12"/>
+          <path d="M62 140 Q72 114 72 72 L89 72 Q89 114 100 140 Q88 134 80 139 Q72 134 62 140 Z" fill="#784425"/>
+          <path d="M74 96 L46 76" stroke="#784425" stroke-width="7" stroke-linecap="round"/>
+          <path d="M87 92 L114 74" stroke="#784425" stroke-width="7" stroke-linecap="round"/>
+          <circle cx="44" cy="72" r="26" fill="#0F8B59"/>
+          <circle cx="116" cy="72" r="26" fill="#0A7047"/>
+          <circle cx="80" cy="44" r="34" fill="#10A367"/>
+          <circle cx="62" cy="68" r="25" fill="#22B877"/>
+          <circle cx="98" cy="68" r="24" fill="#0E915C"/>
+          <ellipse cx="74" cy="32" rx="16" ry="8" fill="#6EE7B7" opacity="0.45"/>
+          <!-- Golden fruits & emerald sparkles -->
+          <circle cx="56" cy="54" r="5.5" fill="#FBBF24"/><circle cx="54.5" cy="52.5" r="1.8" fill="#FEF9C3"/>
+          <circle cx="103" cy="56" r="5.5" fill="#F59E0B"/><circle cx="101.5" cy="54.5" r="1.8" fill="#FEF9C3"/>
+          <circle cx="81" cy="40" r="6" fill="#FBBF24"/><circle cx="79.5" cy="38.5" r="2" fill="#FEF9C3"/>
+          <circle cx="43" cy="78" r="5" fill="#F59E0B"/><circle cx="41.5" cy="76.5" r="1.6" fill="#FEF9C3"/>
+          <circle cx="114" cy="77" r="5" fill="#FBBF24"/><circle cx="112.5" cy="75.5" r="1.6" fill="#FEF9C3"/>
+          <circle cx="79" cy="70" r="5" fill="#FCD34D"/><circle cx="77.5" cy="68.5" r="1.6" fill="#FFFFFF"/>
+          <path d="M30 40 L33 34 L36 40 L42 43 L36 46 L33 52 L30 46 L24 43 Z" fill="#FCD34D" opacity="0.9"/>
+          <path d="M126 34 L128 29 L130 34 L135 36 L130 38 L128 43 L126 38 L121 36 Z" fill="#6EE7B7" opacity="0.95"/>
+        </g>
+      `;
+    }
+
+    return `<svg viewBox="0 0 160 160" class="eg89-tree-svg ${isCard ? 'is-card' : 'is-hero'}" role="img" aria-label="${esc(LEARNING_TREE_STAGES[stageIdx].name)}">${sceneBg}${treeBody}</svg>`;
+  }
+
+  function renderTreeCardHtml(totalXp) {
+    const t = getTreeProgress(totalXp);
+    const fmt = n => Number(n || 0).toLocaleString('vi-VN');
+    return `
+      <button type="button" data-eg89="open-tree" class="eg89-tree-card" aria-label="Mở Cây học tập của bạn">
+        <div class="eg89-tree-thumb" aria-hidden="true">
+          ${renderTreeSvg(t.stageIdx, 'card')}
+        </div>
+        <div class="eg89-tree-card-body">
+          <div class="flex items-center justify-between gap-2">
+            <span class="eg89-tree-card-title">Cây học tập</span>
+            <span class="eg89-tree-stage-pill">Cấp ${t.stageIdx + 1}/${LEARNING_TREE_STAGES.length}</span>
+          </div>
+          <div class="eg89-tree-card-xp">${fmt(t.xp)} XP</div>
+          <div class="eg89-tree-card-stage">
+            <span>🌱 ${esc(t.cur.name)}</span>
+            ${t.next ? `<span class="opacity-75">· Còn ${fmt(t.remaining)} XP</span>` : '<span class="text-emerald-600 font-bold">· Đỉnh cao ✨</span>'}
+          </div>
+          <div class="eg89-tree-mini-bar"><i style="width:${t.stagePct}%"></i></div>
+        </div>
+        <span class="eg89-tree-chevron" aria-hidden="true">›</span>
+      </button>
+    `;
+  }
+
+  function renderTreeModal() {
+    let modal = document.getElementById('eg89-tree-modal');
+    if (!treeModalOpen) {
+      if (modal) modal.remove();
+      return;
+    }
+    const totalXp = (typeof state !== 'undefined' && state.xp) || 0;
+    const t = getTreeProgress(totalXp);
+    if (treePreviewIdx === null || treePreviewIdx < 0 || treePreviewIdx >= LEARNING_TREE_STAGES.length) {
+      treePreviewIdx = t.stageIdx;
+    }
+    const pv = LEARNING_TREE_STAGES[treePreviewIdx];
+    const isCurrent = treePreviewIdx === t.stageIdx;
+    const isUnlocked = treePreviewIdx <= t.stageIdx;
+    const fmt = n => Number(n || 0).toLocaleString('vi-VN');
+
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'eg89-tree-modal';
+      modal.className = 'eg89-tree-modal';
+      document.body.appendChild(modal);
+    }
+
+    const statusBadge = isCurrent
+      ? `<span class="eg89-pv-badge is-current">✨ Giai đoạn hiện tại (${treePreviewIdx + 1}/${LEARNING_TREE_STAGES.length})</span>`
+      : isUnlocked
+        ? `<span class="eg89-pv-badge is-unlocked">✓ Đã mở khóa · ${fmt(pv.minXp)} XP</span>`
+        : `<span class="eg89-pv-badge is-locked">🔒 Mở khóa ở ${fmt(pv.minXp)} XP</span>`;
+
+    modal.innerHTML = `
+      <div class="eg89-tree-sheet" role="dialog" aria-modal="true" aria-label="Cây học tập của bạn">
+        <div class="eg89-sheet-handle" aria-hidden="true"></div>
+        <button type="button" data-eg89="close-tree" class="eg89-sheet-close" aria-label="Đóng">×</button>
+
+        <div class="eg89-stage-viewport" data-eg89-swipe="1">
+          <button type="button" data-eg89="tree-prev" class="eg89-stage-arrow is-left" ${treePreviewIdx === 0 ? 'disabled' : ''} aria-label="Giai đoạn trước">‹</button>
+          <div class="eg89-stage-art ${isUnlocked ? '' : 'is-locked'}">
+            ${renderTreeSvg(treePreviewIdx, 'hero')}
+          </div>
+          <button type="button" data-eg89="tree-next" class="eg89-stage-arrow is-right" ${treePreviewIdx === LEARNING_TREE_STAGES.length - 1 ? 'disabled' : ''} aria-label="Giai đoạn tiếp theo">›</button>
+        </div>
+
+        <div class="text-center -mt-1 mb-2.5">${statusBadge}</div>
+
+        <div class="eg89-sheet-copy">
+          <h3 class="eg89-sheet-title">Cây học tập của bạn</h3>
+          <p class="eg89-sheet-desc">
+            Cây lớn lên cùng tổng XP học tập tích lũy (không bị giảm khi đổi quà ở Cửa hàng XP).
+          </p>
+        </div>
+
+        <div class="eg89-progress-box">
+          <div class="flex items-center justify-between gap-2">
+            <div class="eg89-progress-cur">Hiện tại: ${esc(t.cur.name)}</div>
+            <span class="eg89-progress-pct">${t.overallPct}%</span>
+          </div>
+          <div class="eg89-progress-sub">
+            ${t.next
+              ? `Còn <strong>${fmt(t.remaining)} XP</strong> để tới <strong>${esc(t.next.name)}</strong>`
+              : '🎉 Bạn đã nuôi cây đạt cấp Đại thụ Mệnh Mộc cao nhất!'}
+          </div>
+          <div class="eg89-progress-track">
+            <i style="width:${t.overallPct}%"></i>
+          </div>
+          <div class="flex items-center justify-between text-[11px] font-bold opacity-75 mt-1.5">
+            <span>${fmt(t.xp)} / ${fmt(t.maxStageXp)} XP</span>
+            <span>${esc(pv.name)}: ${fmt(pv.minXp)} XP</span>
+          </div>
+        </div>
+
+        <div class="eg89-stage-note">
+          <strong>${esc(pv.name)}:</strong> ${esc(pv.tagline)}
+        </div>
+
+        <div class="eg89-dots-row" role="tablist" aria-label="6 giai đoạn của Cây học tập">
+          ${LEARNING_TREE_STAGES.map((st, idx) => {
+            const active = idx === treePreviewIdx;
+            const reached = idx <= t.stageIdx;
+            return `<button type="button" role="tab" aria-selected="${active}" data-eg89="tree-dot" data-idx="${idx}" class="eg89-dot ${active ? 'is-active' : ''} ${reached ? 'is-reached' : ''}" title="${esc(st.name)} (${fmt(st.minXp)} XP)"></button>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
   function renderHomeEnhanced() {
     const el = document.getElementById('page-home');
     if (!el || typeof state === 'undefined') return;
@@ -724,6 +1049,7 @@
 
         <!-- Right Column: Profile Level + Heatmap + Roadmaps -->
         <div class="lg:col-span-5 space-y-4">
+          ${renderTreeCardHtml(totalXp)}
           <div class="bg-white rounded-3xl border border-[#E6DEC9] p-5 space-y-4 shadow-2xs">
             <div class="flex items-center gap-3.5">
               <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 font-extrabold text-2xl flex items-center justify-center shrink-0">${esc(mascot)}</div>
@@ -980,6 +1306,50 @@
       }
     }
 
+    const tBtn = e.target.closest('[data-eg89]');
+    if (tBtn) {
+      const act89 = tBtn.dataset.eg89;
+      if (act89 === 'open-tree') {
+        const totalXp = (typeof state !== 'undefined' && state.xp) || 0;
+        treePreviewIdx = getTreeProgress(totalXp).stageIdx;
+        treeModalOpen = true;
+        renderTreeModal();
+        playTone(587.33, 0, 0.1, 'triangle', 0.06);
+        return;
+      }
+      if (act89 === 'close-tree') {
+        treeModalOpen = false;
+        renderTreeModal();
+        return;
+      }
+      if (act89 === 'tree-dot') {
+        const idx = Number(tBtn.dataset.idx);
+        if (Number.isFinite(idx) && idx >= 0 && idx < LEARNING_TREE_STAGES.length) {
+          treePreviewIdx = idx;
+          renderTreeModal();
+          playTone(520 + idx * 45, 0, 0.08, 'triangle', 0.05);
+        }
+        return;
+      }
+      if (act89 === 'tree-prev' && treePreviewIdx > 0) {
+        treePreviewIdx -= 1;
+        renderTreeModal();
+        playTone(520 + treePreviewIdx * 45, 0, 0.08, 'triangle', 0.05);
+        return;
+      }
+      if (act89 === 'tree-next' && treePreviewIdx < LEARNING_TREE_STAGES.length - 1) {
+        treePreviewIdx += 1;
+        renderTreeModal();
+        playTone(520 + treePreviewIdx * 45, 0, 0.08, 'triangle', 0.05);
+        return;
+      }
+    }
+    if (e.target.id === 'eg89-tree-modal') {
+      treeModalOpen = false;
+      renderTreeModal();
+      return;
+    }
+
     const sBtn = e.target.closest('[data-eg54]');
     if (sBtn) {
       const act54 = sBtn.dataset.eg54;
@@ -1158,6 +1528,34 @@
     }
   });
 
+  document.addEventListener('touchstart', e => {
+    if (!treeModalOpen) return;
+    if (!e.target.closest('[data-eg89-swipe]')) return;
+    treeTouchStartX = e.touches && e.touches[0] ? e.touches[0].clientX : 0;
+  }, { passive: true });
+
+  document.addEventListener('touchend', e => {
+    if (!treeModalOpen || !treeTouchStartX) return;
+    const endX = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : 0;
+    const dx = endX - treeTouchStartX;
+    treeTouchStartX = 0;
+    if (Math.abs(dx) < 38) return;
+    if (dx < 0 && treePreviewIdx < LEARNING_TREE_STAGES.length - 1) {
+      treePreviewIdx += 1;
+      renderTreeModal();
+    } else if (dx > 0 && treePreviewIdx > 0) {
+      treePreviewIdx -= 1;
+      renderTreeModal();
+    }
+  }, { passive: true });
+
+  document.addEventListener('keydown', e => {
+    if (!treeModalOpen) return;
+    if (e.key === 'Escape') { treeModalOpen = false; renderTreeModal(); }
+    else if (e.key === 'ArrowLeft' && treePreviewIdx > 0) { treePreviewIdx -= 1; renderTreeModal(); }
+    else if (e.key === 'ArrowRight' && treePreviewIdx < LEARNING_TREE_STAGES.length - 1) { treePreviewIdx += 1; renderTreeModal(); }
+  });
+
   window.EngStartEngagement = {
     appearance, renderMascot, itemCost,
     availableMascots: () => getAvailableMascots(ensureEngage()),
@@ -1168,7 +1566,8 @@
     playCelebrate: playCelebrateSfx,
     startQuick: startQuickSession,
     evaluateBadges,
-    applyPaperTheme
+    applyPaperTheme,
+    openLearningTree: () => { treePreviewIdx = getTreeProgress((typeof state !== "undefined" && state.xp) || 0).stageIdx; treeModalOpen = true; renderTreeModal(); }
   };
 
   if (document.readyState === 'loading') {

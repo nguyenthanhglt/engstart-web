@@ -847,3 +847,356 @@ main { padding-bottom:max(24px,env(safe-area-inset-bottom)) !important }
   #main-header > div { padding-inline:0 }
   #aio-sidebar { padding-top:env(safe-area-inset-top) }
 }
+
+/* =========================================================
+   v89 · CÂY HỌC TẬP (LEARNING TREE CARD & BOTTOM SHEET)
+   ========================================================= */
+.eg89-tree-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, #FFFFFF 0%, #F2FBF6 100%);
+  border: 1.5px solid #CFEAD9;
+  box-shadow: 0 4px 14px rgba(16, 122, 78, 0.07);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.eg89-tree-card:hover {
+  transform: translateY(-1px);
+  border-color: #10B981;
+  box-shadow: 0 8px 22px rgba(16, 122, 78, 0.12);
+}
+.eg89-tree-thumb {
+  width: 82px;
+  height: 82px;
+  border-radius: 18px;
+  overflow: hidden;
+  flex: none;
+  box-shadow: inset 0 0 0 1px rgba(16, 122, 78, 0.12);
+}
+.eg89-tree-svg.is-card {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.eg89-tree-card-body {
+  min-width: 0;
+  flex: 1;
+}
+.eg89-tree-card-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #0F2F24;
+}
+.eg89-tree-stage-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #DCFCE7;
+  color: #047857;
+  white-space: nowrap;
+}
+.eg89-tree-card-xp {
+  font-size: 1.25rem;
+  font-weight: 900;
+  color: #065F46;
+  line-height: 1.2;
+  margin-top: 2px;
+}
+.eg89-tree-card-stage {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eg89-tree-mini-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: #DCFCE7;
+  overflow: hidden;
+  margin-top: 7px;
+}
+.eg89-tree-mini-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10B981, #F59E0B);
+  transition: width 0.35s ease;
+}
+.eg89-tree-chevron {
+  font-size: 1.5rem;
+  line-height: 1;
+  color: #64748B;
+  font-weight: 600;
+  padding-left: 2px;
+}
+
+/* Modal / Bottom Sheet */
+.eg89-tree-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  animation: eg89FadeIn 0.18s ease;
+}
+@media (min-width: 640px) {
+  .eg89-tree-modal {
+    align-items: center;
+    padding: 20px;
+  }
+}
+.eg89-tree-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #F6FBF8 0%, #FFFFFF 42%);
+  color: #0F172A;
+  border-radius: 28px 28px 0 0;
+  padding: 12px 22px calc(22px + env(safe-area-inset-bottom));
+  box-shadow: 0 -10px 40px rgba(15, 23, 42, 0.22);
+  border: 1px solid #D7EDE0;
+  animation: eg89SlideUp 0.24s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@media (min-width: 640px) {
+  .eg89-tree-sheet {
+    border-radius: 28px;
+    padding: 16px 26px 24px;
+  }
+}
+.eg89-sheet-handle {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: #CBD5E1;
+  margin: 0 auto 8px;
+}
+.eg89-sheet-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: #E2E8F0;
+  color: #334155;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.eg89-sheet-close:hover { background: #CBD5E1; }
+
+.eg89-stage-viewport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+.eg89-stage-art {
+  width: 184px;
+  height: 184px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #065F46;
+  transition: transform 0.25s ease, opacity 0.25s ease, filter 0.25s ease;
+}
+.eg89-stage-art.is-locked {
+  filter: saturate(0.45) opacity(0.72);
+}
+.eg89-tree-svg.is-hero {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.eg89-svg-sway {
+  transform-origin: 80px 136px;
+  animation: eg89Sway 4.2s ease-in-out infinite;
+}
+.eg89-stage-arrow {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid #D1E7DA;
+  background: #FFFFFF;
+  color: #0F5132;
+  font-size: 1.3rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+.eg89-stage-arrow:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.eg89-pv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.eg89-pv-badge.is-current { background: #DCFCE7; color: #047857; border: 1px solid #86EFAC; }
+.eg89-pv-badge.is-unlocked { background: #ECFDF5; color: #065F46; border: 1px solid #A7F3D0; }
+.eg89-pv-badge.is-locked { background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; }
+
+.eg89-sheet-title {
+  font-size: 1.25rem;
+  font-weight: 900;
+  color: #0F2F24;
+  margin: 0;
+}
+.eg89-sheet-desc {
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #475569;
+  margin: 6px 0 14px;
+}
+
+.eg89-progress-box {
+  border-radius: 20px;
+  padding: 14px 16px;
+  background: #ECFDF5;
+  border: 1.5px solid #BBF7D0;
+  color: #064E3B;
+}
+.eg89-progress-cur {
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+.eg89-progress-pct {
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: #047857;
+}
+.eg89-progress-sub {
+  font-size: 0.82rem;
+  color: #065F46;
+  margin: 4px 0 10px;
+}
+.eg89-progress-track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(6, 95, 70, 0.14);
+  overflow: hidden;
+}
+.eg89-progress-track > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10B981 0%, #F59E0B 100%);
+  transition: width 0.35s ease;
+}
+
+.eg89-stage-note {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #334155;
+}
+
+.eg89-dots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+.eg89-dot {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid #94A3B8;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+.eg89-dot.is-reached {
+  border-color: #10B981;
+}
+.eg89-dot.is-active {
+  background: #10B981;
+  border-color: #10B981;
+  transform: scale(1.22);
+}
+
+/* Dark mode support */
+html.nt-dark .eg89-tree-card {
+  background: linear-gradient(135deg, #1E293B 0%, #172A2B 100%) !important;
+  border-color: #2A4346 !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28) !important;
+}
+html.nt-dark .eg89-tree-card-title { color: #F8FAFC !important; }
+html.nt-dark .eg89-tree-card-xp { color: #6EE7B7 !important; }
+html.nt-dark .eg89-tree-card-stage { color: #CBD5E1 !important; }
+html.nt-dark .eg89-tree-stage-pill { background: #134E4A !important; color: #99F6E4 !important; }
+html.nt-dark .eg89-tree-mini-bar { background: #263547 !important; }
+html.nt-dark .eg89-tree-chevron { color: #94A3B8 !important; }
+
+html.nt-dark .eg89-tree-sheet {
+  background: linear-gradient(180deg, #1B2738 0%, #172131 100%) !important;
+  color: #F8FAFC !important;
+  border-color: #2B3B52 !important;
+}
+html.nt-dark .eg89-sheet-handle { background: #475569 !important; }
+html.nt-dark .eg89-sheet-close { background: #2A384D !important; color: #E2E8F0 !important; }
+html.nt-dark .eg89-stage-arrow { background: #233247 !important; border-color: #334863 !important; color: #E2E8F0 !important; }
+html.nt-dark .eg89-stage-art { color: #93C5FD !important; }
+html.nt-dark .eg89-sheet-title { color: #F8FAFC !important; }
+html.nt-dark .eg89-sheet-desc { color: #CBD5E1 !important; }
+html.nt-dark .eg89-progress-box {
+  background: #203744 !important;
+  border-color: #2D4D5B !important;
+  color: #F1F5F9 !important;
+}
+html.nt-dark .eg89-progress-sub { color: #CBD5E1 !important; }
+html.nt-dark .eg89-progress-pct { background: #152833 !important; color: #6EE7B7 !important; }
+html.nt-dark .eg89-progress-track { background: rgba(255, 255, 255, 0.14) !important; }
+html.nt-dark .eg89-stage-note {
+  background: #1E2C40 !important;
+  border-color: #2D3F58 !important;
+  color: #CBD5E1 !important;
+}
+html.nt-dark .eg89-pv-badge.is-locked { background: #253449 !important; color: #CBD5E1 !important; border-color: #384C68 !important; }
+html.nt-dark .eg89-dot { border-color: #64748B !important; }
+html.nt-dark .eg89-dot.is-reached { border-color: #34D399 !important; }
+html.nt-dark .eg89-dot.is-active { background: #93C5FD !important; border-color: #93C5FD !important; }
+
+@keyframes eg89FadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes eg89SlideUp { from { transform: translateY(28px); opacity: 0.7; } to { transform: translateY(0); opacity: 1; } }
+@keyframes eg89Sway {
+  0%, 100% { transform: rotate(-1.2deg); }
+  50% { transform: rotate(1.2deg); }
+}
